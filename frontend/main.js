@@ -1,0 +1,746 @@
+// ─── Tauri IPC Bridge ──────────────────────────────────────────────
+
+let __TAURI__ = null;
+
+// Lazy-load Tauri API
+async function loadTauri() {
+    if (__TAURI__) return __TAURI__;
+    try {
+        const { invoke } = await import('tauri:app');
+        const { getCurrentWindow } = await import('tauri:window');
+        const { convertFileSrc } = await import('tauri:core/path');
+        __TAURI__ = { invoke, getCurrentWindow, convertFileSrc };
+        return __TAURI__;
+    } catch {
+        return null;
+    }
+}
+
+function tauriInvoke(cmd, args = {}) {
+    return __TAURI__.invoke(cmd, args);
+}
+
+// ─── State ─────────────────────────────────────────────────────────
+
+const state = {
+    allLocks: [],
+    myLocks: [],
+    activeTab: 'my-lock',
+    searchQuery: '',
+    sortBy: 'path-asc',
+    loading: false,
+    gitInfo: null,
+    isDark: true,
+};
+
+// ─── DOM Elements ──────────────────────────────────────────────────
+
+const dom = {
+    searchInput: document.getElementById('search-input'),
+    searchClear: document.getElementById('search-clear'),
+    tabMyLock: document.getElementById('tab-my-lock'),
+    tabAllLock: document.getElementById('tab-all-lock'),
+    myLockCount: document.getElementById('my-lock-count'),
+    allLockCount: document.getElementById('all-lock-count'),
+    locksList: document.getElementById('locks-list'),
+    emptyState: document.getElementById('empty-state'),
+    loadingState: document.getElementById('loading-state'),
+    errorState: document.getElementById('error-state'),
+    emptyMessage: document.getElementById('empty-message'),
+    errorTitle: document.getElementById('error-title'),
+    errorMessage: document.getElementById('error-message'),
+    errorRetry: document.getElementById('error-retry'),
+    unlockAllContainer: document.getElementById('unlock-all-container'),
+    unlockAllBtn: document.getElementById('unlock-all-btn'),
+    statusBar: document.getElementById('status-bar'),
+    statusIcon: document.getElementById('status-icon'),
+    statusText: document.getElementById('status-text'),
+    repoPath: document.getElementById('repo-path'),
+    remotePlatform: document.getElementById('remote-platform'),
+    remoteUrl: document.getElementById('remote-url'),
+    refreshTime: document.getElementById('refresh-time'),
+    sortSelect: document.getElementById('sort-select'),
+    toastContainer: document.getElementById('toast-container'),
+    confirmModal: document.getElementById('confirm-modal'),
+    confirmTitle: document.getElementById('confirm-title'),
+    confirmMessage: document.getElementById('confirm-message'),
+    confirmOk: document.getElementById('confirm-ok'),
+    confirmCancel: document.getElementById('confirm-cancel'),
+    modalClose: document.getElementById('modal-close'),
+    helpModal: document.getElementById('help-modal'),
+    helpClose: document.getElementById('help-close'),
+    helpBtn: document.getElementById('help-btn'),
+    refreshBtn: document.getElementById('refresh-btn'),
+    themeToggle: document.getElementById('theme-toggle'),
+};
+
+// ─── Theme ─────────────────────────────────────────────────────────
+
+function initTheme() {
+    const saved = localStorage.getItem('theme');
+    if (saved === 'light') {
+        state.isDark = false;
+        document.documentElement.setAttribute('data-theme', 'light');
+    } else {
+        state.isDark = true;
+        document.documentElement.setAttribute('data-theme', 'dark');
+    }
+}
+
+function toggleTheme() {
+    state.isDark = !state.isDark;
+    document.documentElement.setAttribute('data-theme', state.isDark ? 'dark' : 'light');
+    localStorage.setItem('theme', state.isDark ? 'dark' : 'light');
+}
+
+// ─── Toast ─────────────────────────────────────────────────────────
+
+function showToast(message, type = 'info', duration = 3500) {
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    toast.style.opacity = '0';
+    dom.toastContainer.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = '1';
+    });
+
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        toast.style.transition = 'opacity 0.2s, transform 0.2s';
+        setTimeout(() => toast.remove(), 200);
+    }, duration);
+}
+
+// ─── Confirmation Modal ────────────────────────────────────────────
+
+let confirmCallback = null;
+
+function showConfirm(title, message) {
+    return new Promise((resolve) => {
+        dom.confirmTitle.textContent = title;
+        dom.confirmMessage.textContent = message;
+        dom.confirmModal.classList.remove('hidden');
+        confirmCallback = resolve;
+        dom.confirmOk.focus();
+    });
+}
+
+function hideConfirm() {
+    dom.confirmModal.classList.add('hidden');
+    confirmCallback = null;
+}
+
+dom.confirmOk.addEventListener('click', () => {
+    hideConfirm();
+    if (confirmCallback) confirmCallback(true);
+});
+
+dom.confirmCancel.addEventListener('click', () => {
+    hideConfirm();
+    if (confirmCallback) confirmCallback(false);
+});
+
+dom.modalClose.addEventListener('click', hideConfirm);
+
+// ─── Help Modal ────────────────────────────────────────────────────
+
+function showHelp() {
+    dom.helpModal.classList.remove('hidden');
+}
+
+function hideHelp() {
+    dom.helpModal.classList.add('hidden');
+}
+
+dom.helpClose.addEventListener('click', hideHelp);
+dom.helpBtn.addEventListener('click', showHelp);
+
+// Close modals on overlay click
+dom.confirmModal.addEventListener('click', (e) => {
+    if (e.target === dom.confirmModal) hideConfirm();
+});
+dom.helpModal.addEventListener('click', (e) => {
+    if (e.target === dom.helpModal) hideHelp();
+});
+
+// Close modals on Escape
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        if (!dom.helpModal.classList.contains('hidden')) hideHelp();
+        else if (!dom.confirmModal.classList.contains('hidden')) hideConfirm();
+    }
+});
+
+// ─── Status Bar ────────────────────────────────────────────────────
+
+function updateStatusBar(info) {
+    state.gitInfo = info;
+    dom.statusBar.classList.remove('hidden');
+
+    if (!info.lfs_initialized) {
+        dom.statusIcon.textContent = '⚠️';
+        dom.statusText.textContent = info.error_message || 'LFS not initialized';
+        dom.repoPath.textContent = info.repo_path;
+        dom.remotePlatform.classList.add('hidden');
+        dom.remoteUrl.textContent = '';
+        return;
+    }
+
+    dom.statusIcon.textContent = '✅';
+
+    if (info.lfs_server_reachable) {
+        dom.statusText.textContent = 'LFS locks active';
+        dom.statusIcon.textContent = '✅';
+    } else {
+        dom.statusText.textContent = 'LFS active — server unreachable';
+        dom.statusIcon.textContent = '⚠️';
+    }
+
+    dom.repoPath.textContent = info.repo_path.split('/').pop() || info.repo_path;
+
+    if (info.remote_platform) {
+        dom.remotePlatform.textContent = info.remote_platform;
+        dom.remotePlatform.classList.remove('hidden');
+    } else {
+        dom.remotePlatform.classList.add('hidden');
+    }
+
+    if (info.remote_url) {
+        // Show a shortened version of the URL
+        const url = info.remote_url;
+        const short = url.replace(/^(https?:\/\/)/, '').replace(/\.git$/, '').split('/').slice(-2).join('/');
+        dom.remoteUrl.textContent = short;
+    } else {
+        dom.remoteUrl.textContent = '';
+    }
+}
+
+// ─── Lock Filtering & Sorting ──────────────────────────────────────
+
+function getFilteredLocks() {
+    let locks;
+
+    if (state.activeTab === 'my-lock') {
+        locks = [...state.myLocks];
+    } else {
+        locks = [...state.allLocks];
+    }
+
+    // Filter by search query
+    if (state.searchQuery.trim()) {
+        const query = state.searchQuery.trim().toLowerCase();
+        locks = locks.filter((lock) => {
+            return fuzzyMatch(lock, query);
+        });
+    }
+
+    // Sort
+    locks.sort((a, b) => {
+        const [field, direction] = state.sortBy.split('-');
+        let cmp = 0;
+
+        if (field === 'path') {
+            cmp = a.path.localeCompare(b.path);
+        } else if (field === 'owner') {
+            cmp = a.owner.name.localeCompare(b.owner.name);
+        } else if (field === 'newest') {
+            cmp = b.local_time - a.local_time;
+        } else if (field === 'oldest') {
+            cmp = a.local_time - b.local_time;
+        }
+
+        return direction === 'desc' ? -cmp : cmp;
+    });
+
+    return locks;
+}
+
+function fuzzyMatch(lock, query) {
+    const q = query.toLowerCase();
+    const fields = [
+        lock.path.toLowerCase(),
+        lock.owner.name.toLowerCase(),
+        lock.owner.email.toLowerCase(),
+        lock.id.toLowerCase(),
+    ];
+    const combined = fields.join(' ');
+
+    const qChars = q.split('');
+    let totalScore = 0;
+    let totalMax = 0;
+
+    for (const qToken of qChars) {
+        const score = singleCharFuzzy(qToken, combined);
+        if (score > 0) {
+            totalScore += score;
+        }
+        totalMax += 1;
+    }
+
+    // Check each field individually and take the best
+    let bestFieldScore = 0;
+    for (const field of fields) {
+        const score = singleCharFuzzy(q, field);
+        if (score > bestFieldScore) {
+            bestFieldScore = score;
+        }
+    }
+
+    return Math.max(totalScore, bestFieldScore);
+}
+
+function singleCharFuzzy(query, text) {
+    if (!query || !text) return 0;
+
+    const q = query.toLowerCase();
+    const t = text.toLowerCase();
+
+    const qChars = q.split('');
+    let lastIdx = -1;
+    let score = 0;
+
+    for (const ch of qChars) {
+        let bestIdx = -1;
+        const start = lastIdx >= 0 ? lastIdx + 1 : 0;
+
+        for (let i = start; i < t.length; i++) {
+            if (t[i] === ch) {
+                bestIdx = i;
+                break;
+            }
+        }
+
+        if (bestIdx < 0) return 0;
+
+        const gap = lastIdx < 0 ? 0 : bestIdx - lastIdx - 1;
+        score += 1.0 / (1.0 + gap);
+        lastIdx = bestIdx;
+    }
+
+    // Bonus for starting at the beginning of the text
+    if (lastIdx >= 0 && qChars[0] === t[0]) {
+        score += 0.5;
+    }
+
+    // Bonus for word boundary (character follows a non-alphanumeric)
+    if (lastIdx >= 0 && lastIdx > 0 && !/[\w]/.test(t[lastIdx - 1]) && /[\w]/.test(t[lastIdx])) {
+        score += 0.3;
+    }
+
+    return score / qChars.length;
+}
+
+// ─── Render ────────────────────────────────────────────────────────
+
+function render() {
+    const locks = getFilteredLocks();
+    const total = state.activeTab === 'my-lock' ? state.myLocks.length : state.allLocks.length;
+
+    // Update counts
+    dom.myLockCount.textContent = state.myLocks.length;
+    dom.allLockCount.textContent = state.allLocks.length;
+
+    // Show/hide unlock all button
+    if (state.activeTab === 'my-lock' && state.myLocks.length > 0) {
+        dom.unlockAllContainer.classList.remove('hidden');
+    } else {
+        dom.unlockAllContainer.classList.add('hidden');
+    }
+
+    // Show/hide states
+    if (state.loading) {
+        showState('loading');
+        return;
+    }
+
+    if (state.gitInfo && !state.gitInfo.lfs_initialized) {
+        showState('not-lfs');
+        return;
+    }
+
+    if (locks.length === 0 && state.searchQuery) {
+        showState('no-results');
+        return;
+    }
+
+    if (total === 0) {
+        showState('empty');
+        return;
+    }
+
+    showState('locks');
+    renderLockList(locks);
+}
+
+function showState(type) {
+    dom.locksList.innerHTML = '';
+    dom.emptyState.classList.add('hidden');
+    dom.loadingState.classList.add('hidden');
+    dom.errorState.classList.add('hidden');
+    dom.locksList.classList.add('hidden');
+
+    switch (type) {
+        case 'loading':
+            dom.loadingState.classList.remove('hidden');
+            break;
+        case 'error':
+            dom.errorState.classList.remove('hidden');
+            break;
+        case 'empty':
+            dom.emptyState.classList.remove('hidden');
+            dom.emptyMessage.textContent = 'There are no LFS file locks to display.';
+            break;
+        case 'no-results':
+            dom.emptyState.classList.remove('hidden');
+            dom.emptyMessage.textContent = `No locks matching "${state.searchQuery}"`;
+            break;
+        case 'not-lfs':
+            dom.emptyState.classList.remove('hidden');
+            dom.emptyMessage.textContent = state.gitInfo?.error_message ||
+                'Git LFS is not set up for this repository.';
+            break;
+        case 'locks':
+            dom.locksList.classList.remove('hidden');
+            break;
+    }
+}
+
+function renderLockList(locks) {
+    dom.locksList.innerHTML = '';
+
+    locks.forEach((lock) => {
+        const card = document.createElement('div');
+        const isOwned = state.gitInfo?.git_user_email &&
+            lock.owner.email.toLowerCase() === state.gitInfo.git_user_email.toLowerCase();
+
+        card.className = `lock-card ${isOwned ? 'lock-owned' : 'lock-other'}`;
+
+        const ageColor = lock.age_color();
+        const ageText = lock.age_text();
+        const ageWarning = lock.age_days() > 7 ? '<span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>' : '';
+
+        // Highlight search matches in path
+        let displayPath = escapeHtml(lock.path);
+        if (state.searchQuery.trim()) {
+            displayPath = highlightSearchMatch(displayPath, state.searchQuery.trim());
+        }
+
+        // Owner display
+        const ownerDisplay = lock.owner.email
+            ? `${escapeHtml(lock.owner.name)} &lt;${escapeHtml(lock.owner.email)}&gt;`
+            : escapeHtml(lock.owner.name);
+
+        // ID (truncated)
+        const idDisplay = lock.id.length > 20
+            ? lock.id.substring(0, 16) + '...'
+            : lock.id;
+
+        card.innerHTML = `
+            <div class="lock-info">
+                <div class="lock-path">${displayPath}</div>
+                <div class="lock-meta">
+                    <span class="lock-owner">
+                        <svg class="lock-owner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="12" cy="7" r="4"></circle>
+                        </svg>
+                        ${ownerDisplay}
+                    </span>
+                    <span class="lock-age ${ageColor}">
+                        ${ageText} ${ageWarning}
+                    </span>
+                </div>
+                <div class="lock-id">${idDisplay}</div>
+            </div>
+            <div class="lock-actions">
+                <button class="icon-only-btn" title="Copy lock ID" data-action="copy-id" data-id="${escapeHtml(lock.id)}" aria-label="Copy lock ID">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                </button>
+                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" title="${isOwned ? 'Unlock this file' : 'Unlock this file (may require admin)'}">
+                    ${isOwned ? 'Unlock' : 'Unlock'}
+                </button>
+            </div>
+        `;
+
+        dom.locksList.appendChild(card);
+    });
+
+    // Bind click handlers
+    dom.locksList.querySelectorAll('[data-action="unlock"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            const id = e.target.closest('[data-action="unlock"]').dataset.id;
+            handleUnlock(id);
+        });
+    });
+
+    dom.locksList.querySelectorAll('[data-action="copy-id"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            const id = e.target.closest('[data-action="copy-id"]').dataset.id;
+            copyToClipboard(id);
+        });
+    });
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function highlightSearchMatch(html, query) {
+    if (!query) return html;
+    // Simple approach: just highlight the search terms
+    const terms = query.split(/\s+/).filter(t => t.length > 0);
+    let result = html;
+
+    for (const term of terms) {
+        const regex = new RegExp(`(${escapeRegex(term)})`, 'gi');
+        result = result.replace(regex, '<mark>$1</mark>');
+    }
+
+    return result;
+}
+
+function escapeRegex(string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ─── Actions ───────────────────────────────────────────────────────
+
+async function handleUnlock(id) {
+    if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? The lock will be released and the owner can edit it again.')) {
+        return;
+    }
+
+    try {
+        const result = await tauriInvoke('unlock_file', { id });
+        if (result.success) {
+            showToast(result.message, 'success');
+            await refreshLocks();
+        } else {
+            showToast(result.message, 'error');
+        }
+    } catch (err) {
+        showToast(`Failed to unlock: ${err.message || err}`, 'error');
+    }
+}
+
+async function handleUnlockAll() {
+    if (!await showConfirm('Unlock All Locks', `You are about to unlock all ${state.myLocks.length} files you own. The owners of those files will be able to edit them again.`)) {
+        return;
+    }
+
+    try {
+        const results = await tauriInvoke('unlock_all_my');
+        const success = results.filter(r => r.success).length;
+        const failed = results.filter(r => !r.success).length;
+
+        if (success > 0) {
+            showToast(`Unlocked ${success} file${success > 1 ? 's' : ''}`, 'success');
+        }
+        if (failed > 0) {
+            showToast(`${failed} file${failed > 1 ? 's' : ''} could not be unlocked`, 'error');
+        }
+
+        await refreshLocks();
+    } catch (err) {
+        showToast(`Failed to unlock: ${err.message || err}`, 'error');
+    }
+}
+
+function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+            showToast('Lock ID copied to clipboard', 'success', 2000);
+        }).catch(() => {
+            fallbackCopy(text);
+        });
+    } else {
+        fallbackCopy(text);
+    }
+}
+
+function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+        document.execCommand('copy');
+        showToast('Lock ID copied to clipboard', 'success', 2000);
+    } catch {
+        showToast('Failed to copy to clipboard', 'error');
+    }
+    document.body.removeChild(ta);
+}
+
+// ─── Data Loading ──────────────────────────────────────────────────
+
+async function loadGitInfo() {
+    try {
+        const info = await tauriInvoke('get_git_info');
+        updateStatusBar(info);
+    } catch (err) {
+        dom.statusBar.classList.remove('hidden');
+        dom.statusIcon.textContent = '❌';
+        dom.statusText.textContent = 'Not a Git repository';
+        dom.repoPath.textContent = '';
+        dom.remotePlatform.classList.add('hidden');
+        dom.remoteUrl.textContent = '';
+    }
+}
+
+async function refreshLocks() {
+    state.loading = true;
+    render();
+
+    try {
+        const [allLocks, myLocks] = await Promise.all([
+            tauriInvoke('get_all_locks'),
+            tauriInvoke('get_my_locks'),
+        ]);
+        state.allLocks = allLocks || [];
+        state.myLocks = myLocks || [];
+        state.loading = false;
+        render();
+        updateRefreshTime();
+    } catch (err) {
+        state.loading = false;
+
+        if (!state.gitInfo?.lfs_initialized) {
+            render();
+            return;
+        }
+
+        const msg = err.message || err.toString();
+        if (msg.includes('not found') || msg.includes('no such')) {
+            showError('Server Unreachable',
+                'The LFS lock server could not be reached. Check your internet connection and try again.');
+        } else if (msg.includes('permission') || msg.includes('403')) {
+            showError('Permission Denied',
+                "You don't have permission to list locks on this repository.");
+        } else {
+            showError('Error Loading Locks', msg);
+        }
+    }
+}
+
+function showError(title, message) {
+    dom.errorTitle.textContent = title;
+    dom.errorMessage.textContent = message;
+    render();
+    dom.errorState.classList.remove('hidden');
+}
+
+function updateRefreshTime() {
+    const now = new Date();
+    dom.refreshTime.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// ─── Tab Switching ─────────────────────────────────────────────────
+
+function switchTab(tab) {
+    state.activeTab = tab;
+    dom.tabMyLock.classList.toggle('active', tab === 'my-lock');
+    dom.tabAllLock.classList.toggle('active', tab === 'all-lock');
+    render();
+}
+
+// ─── Event Listeners ───────────────────────────────────────────────
+
+// Tabs
+dom.tabMyLock.addEventListener('click', () => switchTab('my-lock'));
+dom.tabAllLock.addEventListener('click', () => switchTab('all-lock'));
+
+// Search
+dom.searchInput.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    dom.searchClear.classList.toggle('hidden', !state.searchQuery);
+    render();
+});
+
+dom.searchClear.addEventListener('click', () => {
+    dom.searchInput.value = '';
+    state.searchQuery = '';
+    dom.searchClear.classList.add('hidden');
+    render();
+    dom.searchInput.focus();
+});
+
+// Sort
+dom.sortSelect.addEventListener('change', (e) => {
+    state.sortBy = e.target.value;
+    render();
+});
+
+// Unlock all
+dom.unlockAllBtn.addEventListener('click', handleUnlockAll);
+
+// Refresh
+dom.refreshBtn.addEventListener('click', refreshLocks);
+
+// Error retry
+dom.errorRetry.addEventListener('click', refreshLocks);
+
+// Theme toggle
+dom.themeToggle.addEventListener('click', toggleTheme);
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    // Ctrl+R or Cmd+R to refresh
+    if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
+        e.preventDefault();
+        refreshLocks();
+    }
+    // / to focus search
+    if (e.key === '/' && !isInputFocused()) {
+        e.preventDefault();
+        dom.searchInput.focus();
+    }
+    // Escape to clear search when focused
+    if (e.key === 'Escape' && document.activeElement === dom.searchInput && state.searchQuery) {
+        dom.searchInput.value = '';
+        state.searchQuery = '';
+        dom.searchClear.classList.add('hidden');
+        render();
+        dom.searchInput.blur();
+    }
+});
+
+function isInputFocused() {
+    const el = document.activeElement;
+    return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+}
+
+// Auto-refresh on focus
+window.addEventListener('focus', () => {
+    refreshLocks();
+});
+
+// ─── Initialization ────────────────────────────────────────────────
+
+async function init() {
+    initTheme();
+
+    const tauri = await loadTauri();
+    if (!tauri) {
+        document.body.innerHTML = '<div style="padding:40px;text-align:center;"><h2>Failed to initialize</h2><p>This app requires the Tauri runtime.</p></div>';
+        return;
+    }
+
+    await loadGitInfo();
+    await refreshLocks();
+
+    // Update time display periodically
+    setInterval(updateRefreshTime, 60000);
+}
+
+init();

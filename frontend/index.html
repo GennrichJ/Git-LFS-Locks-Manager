@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' tauri://localhost https://tauri.localhost">
+    <title>Git LFS Lock Manager</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Header -->
+        <header>
+            <div class="header-left">
+                <h1>Git LFS Lock Manager</h1>
+            </div>
+            <div class="header-right">
+                <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="5" class="theme-icon-sun"/>
+                        <line x1="12" y1="1" x2="12" y2="3" class="theme-icon-sun"/>
+                        <line x1="12" y1="21" x2="12" y2="23" class="theme-icon-sun"/>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" class="theme-icon-sun"/>
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" class="theme-icon-sun"/>
+                        <line x1="1" y1="12" x2="3" y2="12" class="theme-icon-sun"/>
+                        <line x1="21" y1="12" x2="23" y2="12" class="theme-icon-sun"/>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" class="theme-icon-sun"/>
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" class="theme-icon-sun"/>
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" class="theme-icon-moon"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- Status Bar -->
+        <div id="status-bar" class="status-bar hidden">
+            <div class="status-item">
+                <span class="status-icon" id="status-icon">⚠️</span>
+                <span id="status-text">Loading...</span>
+            </div>
+            <div class="status-item" id="repo-info">
+                <span id="repo-path"></span>
+            </div>
+            <div class="status-item" id="remote-info">
+                <span id="remote-platform" class="platform-badge hidden"></span>
+                <span id="remote-url"></span>
+            </div>
+            <div class="status-item" id="last-refresh">
+                Last refresh: <span id="refresh-time">--</span>
+            </div>
+        </div>
+
+        <!-- Search -->
+        <div class="search-container">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="search-input" class="search-input" placeholder="Search by path, owner, or ID..." aria-label="Search locks">
+            <button id="search-clear" class="search-clear hidden" aria-label="Clear search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tab-container">
+            <button class="tab active" data-tab="my-lock" id="tab-my-lock">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+                My Locks
+                <span class="tab-count" id="my-lock-count">0</span>
+            </button>
+            <button class="tab" data-tab="all-lock" id="tab-all-lock">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7"></rect>
+                    <rect x="14" y="3" width="7" height="7"></rect>
+                    <rect x="14" y="14" width="7" height="7"></rect>
+                    <rect x="3" y="14" width="7" height="7"></rect>
+                </svg>
+                All Locks
+                <span class="tab-count" id="all-lock-count">0</span>
+            </button>
+            <div class="tab-actions">
+                <select id="sort-select" class="sort-select" title="Sort by">
+                    <option value="path-asc">Path (A-Z)</option>
+                    <option value="path-desc">Path (Z-A)</option>
+                    <option value="owner-asc">Owner (A-Z)</option>
+                    <option value="owner-desc">Owner (Z-A)</option>
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Locks List -->
+        <main class="locks-container" id="locks-container">
+            <!-- Empty State -->
+            <div id="empty-state" class="empty-state hidden">
+                <div class="empty-icon">🔓</div>
+                <h3>No locked files found</h3>
+                <p id="empty-message">There are no LFS file locks to display.</p>
+            </div>
+
+            <!-- Loading State -->
+            <div id="loading-state" class="loading-state hidden">
+                <div class="spinner"></div>
+                <p>Loading locks...</p>
+            </div>
+
+            <!-- Error State -->
+            <div id="error-state" class="error-state hidden">
+                <div class="error-icon">⚠️</div>
+                <h3 id="error-title">Something went wrong</h3>
+                <p id="error-message"></p>
+                <button id="error-retry" class="btn btn-primary">Try Again</button>
+            </div>
+
+            <!-- Lock Cards -->
+            <div id="locks-list" class="locks-list"></div>
+        </main>
+
+        <!-- Unlock All Button -->
+        <div class="unlock-all-container hidden" id="unlock-all-container">
+            <button id="unlock-all-btn" class="btn btn-danger btn-large">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                Unlock All My Locks
+            </button>
+        </div>
+
+        <!-- Refresh Button -->
+        <button id="refresh-btn" class="refresh-btn" title="Refresh (Ctrl+R)" aria-label="Refresh">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+        </button>
+
+        <!-- Help Button -->
+        <button id="help-btn" class="help-btn" title="Help" aria-label="Help">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+        </button>
+
+        <!-- Toast Container -->
+        <div id="toast-container" class="toast-container"></div>
+
+        <!-- Confirmation Modal -->
+        <div id="confirm-modal" class="modal-overlay hidden">
+            <div class="modal">
+                <div class="modal-header">
+                    <h3 id="confirm-title">Confirm Action</h3>
+                    <button class="modal-close" id="modal-close" aria-label="Close">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p id="confirm-message"></p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" id="confirm-cancel">Cancel</button>
+                    <button class="btn btn-danger" id="confirm-ok">Confirm</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Help Modal -->
+        <div id="help-modal" class="modal-overlay hidden">
+            <div class="modal modal-lg">
+                <div class="modal-header">
+                    <h3>Help & Information</h3>
+                    <button class="modal-close" id="help-close" aria-label="Close">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <h4>What are locked files?</h4>
+                    <p>Git LFS locks prevent accidental changes to large files tracked by Git Large File Storage (LFS). When a user locks a file, only they can make changes to it until it's unlocked.</p>
+                    <h4>My Locks vs All Locks</h4>
+                    <ul>
+                        <li><strong>My Locks</strong> — Files you have locked that only you can unlock</li>
+                        <li><strong>All Locks</strong> — All LFS locks in the repository, including files locked by others</li>
+                    </ul>
+                    <h4>Unlocking Files</h4>
+                    <ul>
+                        <li>Click <strong>Unlock</strong> on an individual file to release its lock</li>
+                        <li>Click <strong>Unlock All My Locks</strong> to release all locks you own</li>
+                        <li>You can only unlock files you own; files locked by others require their cooperation or an admin</li>
+                    </ul>
+                    <h4>Tips</h4>
+                    <ul>
+                        <li>Use the <strong>search bar</strong> to quickly find files by path, owner name, or lock ID</li>
+                        <li>Press <strong>Ctrl+R</strong> to refresh the lock list</li>
+                        <li>Press <strong>/</strong> to focus the search bar</li>
+                        <li>Click the <strong>copy icon</strong> on a lock card to copy its lock ID to clipboard</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="main.js"></script>
+</body>
+</html>

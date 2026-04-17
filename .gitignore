@@ -1,0 +1,8 @@
+/target
+/src-tauri/target
+/src-tauri/Capabilities
+/src-tauri/gen
+/src-tauri/icons/*.png
+!src-tauri/icons/.gitkeep
+*.db-journal
+*.lock
