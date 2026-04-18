@@ -4,7 +4,6 @@
   "identifier": "com.gitlfslockmanager.app",
   "build": {
     "frontendDist": "../frontend",
-    "devUrl": "http://localhost:1420",
     "beforeDevCommand": "",
     "beforeBuildCommand": ""
   },
