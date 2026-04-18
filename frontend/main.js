@@ -4,7 +4,10 @@ let __TAURI__ = null;
 
 // Lazy-load Tauri API
 async function loadTauri() {
-    if (__TAURI__) return __TAURI__;
+    if (__TAURI__ || window.__TAURI__) {
+        __TAURI__ = __TAURI__ || window.__TAURI__;
+        return __TAURI__;
+    }
     try {
         const { invoke } = await import('tauri:app');
         const { getCurrentWindow } = await import('tauri:window');
@@ -25,7 +28,7 @@ function tauriInvoke(cmd, args = {}) {
 const state = {
     allLocks: [],
     myLocks: [],
-    activeTab: 'my-lock',
+    activeTab: 'all-lock',
     searchQuery: '',
     sortBy: 'path-asc',
     loading: false,
@@ -259,37 +262,76 @@ function getFilteredLocks() {
 }
 
 function fuzzyMatch(lock, query) {
-    const q = query.toLowerCase();
+    const q = query.toLowerCase().trim();
     const fields = [
         lock.path.toLowerCase(),
         lock.owner.name.toLowerCase(),
         lock.owner.email.toLowerCase(),
         lock.id.toLowerCase(),
     ];
-    const combined = fields.join(' ');
 
-    const qChars = q.split('');
-    let totalScore = 0;
-    let totalMax = 0;
+    // For queries with colon (like "sha256:d4"), only match against ID field
+    // since the colon indicates a prefix-style ID search
+    const idOnlyFields = [lock.id.toLowerCase()];
+    const hasColon = q.includes(':');
 
-    for (const qToken of qChars) {
-        const score = singleCharFuzzy(qToken, combined);
-        if (score > 0) {
-            totalScore += score;
-        }
-        totalMax += 1;
+    // Direct substring match first for exact matches
+    const checkFields = hasColon ? idOnlyFields : fields;
+    for (const field of checkFields) {
+        if (field.includes(q)) return 1.0;
     }
 
-    // Check each field individually and take the best
+    // For colon-containing queries (like "sha256:d4"), only use direct substring
+    // matching since fuzzy matching is too permissive for hash-like strings
+    if (hasColon) return 0;
+
+    // Tokenize the query by spaces
+    const tokens = q.split(/\s+/).filter(t => t.length > 0);
+
+    if (tokens.length === 1) {
+        // Single token: check each field individually and take the best
+        const searchFields = hasColon ? idOnlyFields : fields;
+        let bestScore = 0;
+        for (const field of searchFields) {
+            const score = singleCharFuzzy(q, field);
+            if (score > bestScore) {
+                bestScore = score;
+            }
+        }
+        return bestScore;
+    }
+
+    // Multi-token: each token must match at least one field, and all tokens
+    // must contribute to the score. Score per token (best field), then average.
+    const searchFields = hasColon ? idOnlyFields : fields;
+    let tokenScores = [];
+    for (const token of tokens) {
+        let tokenBest = 0;
+        for (const field of searchFields) {
+            const score = singleCharFuzzy(token, field);
+            if (score > tokenBest) {
+                tokenBest = score;
+            }
+        }
+        tokenScores.push(tokenBest);
+    }
+
+    // All tokens must match (score > 0)
+    if (tokenScores.some(s => s === 0)) return 0;
+
+    // Average of best scores per token
+    const avgScore = tokenScores.reduce((a, b) => a + b, 0) / tokenScores.length;
+
+    // Also check if the full query matches as a subsequence in any field
     let bestFieldScore = 0;
-    for (const field of fields) {
+    for (const field of searchFields) {
         const score = singleCharFuzzy(q, field);
         if (score > bestFieldScore) {
             bestFieldScore = score;
         }
     }
 
-    return Math.max(totalScore, bestFieldScore);
+    return Math.max(avgScore, bestFieldScore);
 }
 
 function singleCharFuzzy(query, text) {
@@ -418,9 +460,10 @@ function renderLockList(locks) {
 
         card.className = `lock-card ${isOwned ? 'lock-owned' : 'lock-other'}`;
 
-        const ageColor = lock.age_color();
-        const ageText = lock.age_text();
-        const ageWarning = lock.age_days() > 7 ? '<span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>' : '';
+        const ageColor = typeof lock.age_color === 'function' ? lock.age_color() : lock.age_color;
+        const ageText = typeof lock.age_text === 'function' ? lock.age_text() : lock.age_text;
+        const ageDays = typeof lock.age_days === 'function' ? lock.age_days() : lock.age_days;
+        const ageWarning = ageDays > 7 ? '<span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>' : '';
 
         // Highlight search matches in path
         let displayPath = escapeHtml(lock.path);
@@ -612,6 +655,7 @@ async function refreshLocks() {
         state.loading = false;
         render();
         updateRefreshTime();
+        showToast('Locks refreshed', 'success', 2000);
     } catch (err) {
         state.loading = false;
 
@@ -700,10 +744,14 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         refreshLocks();
     }
-    // / to focus search
-    if (e.key === '/' && !isInputFocused()) {
-        e.preventDefault();
-        dom.searchInput.focus();
+    // / to focus search (only when not in an input)
+    if (e.key === '/') {
+        if (!isInputFocused()) {
+            e.preventDefault();
+            dom.searchInput.focus();
+        } else {
+            e.preventDefault();
+        }
     }
     // Escape to clear search when focused
     if (e.key === 'Escape' && document.activeElement === dom.searchInput && state.searchQuery) {
@@ -729,6 +777,7 @@ window.addEventListener('focus', () => {
 
 async function init() {
     initTheme();
+    switchTab(state.activeTab);
 
     const tauri = await loadTauri();
     if (!tauri) {

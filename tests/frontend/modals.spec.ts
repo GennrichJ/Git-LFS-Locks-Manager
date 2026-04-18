@@ -1,0 +1,114 @@
+import { test, expect } from '@playwright/test';
+import { MOCK_TAURI_SCRIPT } from './fixtures';
+
+test.describe('Confirmation Modal', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(MOCK_TAURI_SCRIPT);
+    await page.goto('/');
+    await page.waitForSelector('#locks-list');
+  });
+
+  test('confirmation modal is hidden by default', async ({ page }) => {
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+  });
+
+  test('unlock button shows confirmation modal', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(page.locator('#confirm-title')).toContainText('Unlock File');
+  });
+
+  test('confirmation modal shows lock filename', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await expect(page.locator('#confirm-message')).toContainText('Are you sure');
+  });
+
+  test('cancel button dismisses modal', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await page.locator('#confirm-cancel').click();
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+  });
+
+  test('close button dismisses modal', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await page.locator('#modal-close').click();
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+  });
+
+  test('clicking overlay dismisses modal', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await page.locator('#confirm-modal').click({ position: { x: 0, y: 0 } });
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+  });
+
+  test('unlock all shows confirmation with lock count', async ({ page }) => {
+    await page.locator('#tab-my-lock').click();
+    await page.waitForSelector('#locks-list');
+    await page.locator('#unlock-all-btn').click();
+
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(page.locator('#confirm-message')).toContainText('3 files');
+  });
+});
+
+test.describe('Help Modal', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(MOCK_TAURI_SCRIPT);
+    await page.goto('/');
+    await page.waitForSelector('#locks-list');
+  });
+
+  test('help modal is hidden by default', async ({ page }) => {
+    await expect(page.locator('#help-modal')).toBeHidden();
+  });
+
+  test('help button opens help modal', async ({ page }) => {
+    await page.locator('#help-btn').click();
+
+    await expect(page.locator('#help-modal')).toBeVisible();
+    await expect(page.locator('#help-modal h3')).toContainText('Help & Information');
+  });
+
+  test('help modal contains key sections', async ({ page }) => {
+    await page.locator('#help-btn').click();
+
+    const h4s = page.locator('#help-modal h4');
+    await expect(h4s).toHaveCount(4);
+    // Tips section comes first, then key sections
+    await expect(h4s.nth(1)).toContainText('What are locked files?');
+  });
+
+  test('help modal lists keyboard shortcuts', async ({ page }) => {
+    await page.locator('#help-btn').click();
+
+    // Tips section has Ctrl+R mentioned
+    const tips = page.locator('#help-modal li');
+    await expect(tips).toHaveCount(9); // 4 tips + 2 tab descriptions + 3 unlock descriptions
+    // Check that keyboard shortcuts are mentioned in tips
+    await expect(tips.nth(1)).toContainText('Ctrl+R');
+  });
+
+  test('help close button dismisses modal', async ({ page }) => {
+    await page.locator('#help-btn').click();
+    await page.locator('#help-close').click();
+
+    await expect(page.locator('#help-modal')).toBeHidden();
+  });
+
+  test('clicking overlay dismisses help modal', async ({ page }) => {
+    await page.locator('#help-btn').click();
+    await page.locator('#help-modal').click({ position: { x: 0, y: 0 } });
+
+    await expect(page.locator('#help-modal')).toBeHidden();
+  });
+});

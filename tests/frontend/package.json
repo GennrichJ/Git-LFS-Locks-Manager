@@ -1,0 +1,17 @@
+{
+  "name": "git-lfs-lock-manager-tests",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "serve": "^14.2.6"
+  }
+}
