@@ -152,6 +152,32 @@ header h1 {
     background: var(--bg-tertiary);
 }
 
+.repo-path-input {
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary);
+    color: var(--text-primary);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-family: var(--font-mono);
+    width: 300px;
+    outline: none;
+    transition: border-color 0.15s;
+    display: none;
+}
+
+.repo-path-input.visible {
+    display: inline-block;
+}
+
+.repo-path-input:focus {
+    border-color: var(--color-accent);
+}
+
+.repo-path-input::placeholder {
+    color: var(--text-muted);
+}
+
 /* ─── Status Bar ───────────────────────────────────────────────── */
 
 .status-bar {

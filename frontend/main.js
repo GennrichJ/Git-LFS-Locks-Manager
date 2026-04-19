@@ -1,26 +1,25 @@
 // ─── Tauri IPC Bridge ──────────────────────────────────────────────
 
 let __TAURI__ = null;
+let __TAURI_INVOKE__ = null;
 
 // Lazy-load Tauri API
 async function loadTauri() {
-    if (__TAURI__ || window.__TAURI__) {
-        __TAURI__ = __TAURI__ || window.__TAURI__;
+    if (window.__TAURI__) {
+        __TAURI__ = window.__TAURI__;
+        // Tauri 2: invoke is at __TAURI__.core.invoke
+        // Tauri 1: invoke is at __TAURI__.invoke
+        __TAURI_INVOKE__ = __TAURI__.core?.invoke || __TAURI__.invoke;
         return __TAURI__;
     }
-    try {
-        const { invoke } = await import('tauri:app');
-        const { getCurrentWindow } = await import('tauri:window');
-        const { convertFileSrc } = await import('tauri:core/path');
-        __TAURI__ = { invoke, getCurrentWindow, convertFileSrc };
-        return __TAURI__;
-    } catch {
-        return null;
-    }
+    return null;
 }
 
 function tauriInvoke(cmd, args = {}) {
-    return __TAURI__.invoke(cmd, args);
+    if (state.repoPath) {
+        args.repo_path = state.repoPath;
+    }
+    return __TAURI_INVOKE__(cmd, args);
 }
 
 // ─── State ─────────────────────────────────────────────────────────
@@ -34,6 +33,7 @@ const state = {
     loading: false,
     gitInfo: null,
     isDark: true,
+    repoPath: null,
 };
 
 // ─── DOM Elements ──────────────────────────────────────────────────
@@ -59,6 +59,8 @@ const dom = {
     statusIcon: document.getElementById('status-icon'),
     statusText: document.getElementById('status-text'),
     repoPath: document.getElementById('repo-path'),
+    repoPathInput: document.getElementById('repo-path-input'),
+    openFolderBtn: document.getElementById('open-folder-btn'),
     remotePlatform: document.getElementById('remote-platform'),
     remoteUrl: document.getElementById('remote-url'),
     refreshTime: document.getElementById('refresh-time'),
@@ -630,14 +632,19 @@ function fallbackCopy(text) {
 async function loadGitInfo() {
     try {
         const info = await tauriInvoke('get_git_info');
+        state.repoPath = info.repo_path;
+        dom.repoPathInput.value = info.repo_path;
         updateStatusBar(info);
     } catch (err) {
         dom.statusBar.classList.remove('hidden');
         dom.statusIcon.textContent = '❌';
-        dom.statusText.textContent = 'Not a Git repository';
+        const errMsg = err.message || err.toString() || 'Not a Git repository';
+        dom.statusText.textContent = errMsg;
         dom.repoPath.textContent = '';
         dom.remotePlatform.classList.add('hidden');
         dom.remoteUrl.textContent = '';
+        dom.repoPathInput.classList.add('visible');
+        dom.repoPathInput.focus();
     }
 }
 
@@ -744,13 +751,15 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         refreshLocks();
     }
+    // Ctrl+Shift+I to open DevTools
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'I') {
+        e.preventDefault();
+    }
     // / to focus search (only when not in an input)
     if (e.key === '/') {
         if (!isInputFocused()) {
             e.preventDefault();
             dom.searchInput.focus();
-        } else {
-            e.preventDefault();
         }
     }
     // Escape to clear search when focused
@@ -772,6 +781,30 @@ function isInputFocused() {
 window.addEventListener('focus', () => {
     refreshLocks();
 });
+
+// Open folder button - show the path input
+if (dom.openFolderBtn) {
+    dom.openFolderBtn.addEventListener('click', () => {
+        dom.repoPathInput.classList.add('visible');
+        dom.repoPathInput.focus();
+    });
+}
+
+// Repo path input - load when user enters a path
+if (dom.repoPathInput) {
+    dom.repoPathInput.addEventListener('keydown', async (e) => {
+        if (e.key === 'Enter') {
+            const path = dom.repoPathInput.value.trim();
+            if (path) {
+                state.repoPath = path;
+                dom.repoPathInput.classList.remove('visible');
+                dom.statusBar.classList.add('hidden');
+                await loadGitInfo();
+                await refreshLocks();
+            }
+        }
+    });
+}
 
 // ─── Initialization ────────────────────────────────────────────────
 

@@ -27,7 +27,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx serve ${REPO_ROOT}/frontend -p 8787 -s`,
+    command: `./node_modules/.bin/serve ${REPO_ROOT}/frontend -p 8787 -s`,
     port: 8787,
     reuseExistingServer: !process.env.CI,
     timeout: 10000,

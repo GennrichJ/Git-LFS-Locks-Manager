@@ -108,6 +108,15 @@ pub struct ValidationResult {
     pub error_message: Option<String>,
 }
 
+// ─── Global state ──────────────────────────────────────────────────
+
+static SELECTED_REPO_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+fn get_repo_path() -> Option<std::path::PathBuf> {
+    let guard = SELECTED_REPO_PATH.lock().unwrap();
+    guard.clone()
+}
+
 // ─── Git subprocess helpers ────────────────────────────────────────
 
 fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> {
@@ -137,9 +146,16 @@ fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> 
 }
 
 fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
+    let dir = match cwd {
+        Some(d) => d.clone(),
+        None => get_repo_path()
+            .or_else(|| std::env::current_dir().ok())
+            .ok_or(GitLfsError::Other("Failed to determine directory".to_string()))?,
+    };
+
     let output = run_git(
         &["rev-parse", "--show-toplevel"],
-        cwd,
+        Some(&dir),
     )?;
     let path = output.trim().to_string();
     Ok(PathBuf::from(path))
@@ -227,8 +243,12 @@ fn check_lfs_server_reachable(repo_path: &PathBuf) -> Option<bool> {
 // ─── Tauri commands ────────────────────────────────────────────────
 
 #[tauri::command]
-async fn get_git_info() -> Result<GitInfo, String> {
-    let repo_path = find_git_root(None).map_err(|e| e.to_string())?;
+async fn get_git_info(repo_path: Option<String>) -> Result<GitInfo, String> {
+    let repo_path = if let Some(path) = repo_path {
+        PathBuf::from(path)
+    } else {
+        find_git_root(None).map_err(|e| e.to_string())?
+    };
 
     let remote_url = match run_git(
         &["remote", "get-url", "origin"],
@@ -281,8 +301,12 @@ async fn get_git_info() -> Result<GitInfo, String> {
 }
 
 #[tauri::command]
-async fn get_all_locks() -> Result<Vec<Lock>, String> {
-    let repo_path = find_git_root(None).map_err(|e| e.to_string())?;
+async fn get_all_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
+    let repo_path = if let Some(path) = repo_path {
+        PathBuf::from(path)
+    } else {
+        find_git_root(None).map_err(|e| e.to_string())?
+    };
 
     if !is_lfs_initialized(&repo_path).map_err(|e| e.to_string())? {
         return Err("Git LFS is not initialized in this repository.".to_string());
@@ -309,9 +333,13 @@ async fn get_all_locks() -> Result<Vec<Lock>, String> {
 }
 
 #[tauri::command]
-async fn get_my_locks() -> Result<Vec<Lock>, String> {
-    let all_locks = get_all_locks().await?;
-    let repo_path = find_git_root(None).map_err(|e| e.to_string())?;
+async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
+    let all_locks = get_all_locks(repo_path.clone()).await?;
+    let repo_path = if let Some(path) = repo_path {
+        PathBuf::from(path)
+    } else {
+        find_git_root(None).map_err(|e| e.to_string())?
+    };
     let email = run_git(
         &["config", "user.email"],
         Some(&repo_path),
@@ -333,8 +361,12 @@ async fn get_my_locks() -> Result<Vec<Lock>, String> {
 }
 
 #[tauri::command]
-async fn unlock_file(id: String) -> Result<UnlockResult, String> {
-    let repo_path = find_git_root(None).map_err(|e| e.to_string())?;
+async fn unlock_file(id: String, repo_path: Option<String>) -> Result<UnlockResult, String> {
+    let repo_path = if let Some(path) = repo_path {
+        PathBuf::from(path)
+    } else {
+        find_git_root(None).map_err(|e| e.to_string())?
+    };
 
     let output = run_git(
         &["lfs", "locks", "--un", &id],
@@ -370,8 +402,8 @@ async fn unlock_file(id: String) -> Result<UnlockResult, String> {
 }
 
 #[tauri::command]
-async fn unlock_all_my() -> Result<Vec<UnlockResult>, String> {
-    let my_locks = get_my_locks().await?;
+async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, String> {
+    let my_locks = get_my_locks(repo_path.clone()).await?;
 
     if my_locks.is_empty() {
         return Ok(vec![UnlockResult {
@@ -383,7 +415,7 @@ async fn unlock_all_my() -> Result<Vec<UnlockResult>, String> {
 
     let mut results = Vec::new();
     for lock in my_locks {
-        let result = unlock_file(lock.id).await;
+        let result = unlock_file(lock.id, repo_path.clone()).await;
         results.push(result.unwrap_or_else(|e| UnlockResult {
             success: false,
             message: e,
@@ -395,19 +427,23 @@ async fn unlock_all_my() -> Result<Vec<UnlockResult>, String> {
 }
 
 #[tauri::command]
-async fn validate_lfs() -> Result<ValidationResult, String> {
-    let repo_path = match find_git_root(None) {
-        Ok(p) => p,
-        Err(_) => {
-            return Ok(ValidationResult {
-                lfs_initialized: false,
-                lfs_server_reachable: false,
-                error_message: Some(
-                    "This folder is not a Git repository. \
-                     Open a folder that was cloned with Git and the app will auto-detect it."
-                        .to_string(),
-                ),
-            });
+async fn validate_lfs(repo_path: Option<String>) -> Result<ValidationResult, String> {
+    let repo_path = if let Some(path) = repo_path {
+        PathBuf::from(path)
+    } else {
+        match find_git_root(None) {
+            Ok(p) => p,
+            Err(_) => {
+                return Ok(ValidationResult {
+                    lfs_initialized: false,
+                    lfs_server_reachable: false,
+                    error_message: Some(
+                        "This folder is not a Git repository. \
+                         Open a folder that was cloned with Git and the app will auto-detect it."
+                            .to_string(),
+                    ),
+                });
+            }
         }
     };
 
