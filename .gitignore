@@ -6,3 +6,4 @@
 !src-tauri/icons/.gitkeep
 *.db-journal
 *.lock
+test-results/
