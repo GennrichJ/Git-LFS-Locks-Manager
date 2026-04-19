@@ -81,17 +81,19 @@ This launches the app with hot-reload for the frontend.
 
 ## Usage
 
-1. Open the app from any Git repository directory (or let it auto-detect)
-2. The app automatically finds your repository's LFS locks
-3. Use the tabs to switch between "My Locks" and "All Locks"
-4. Search to find specific files
-5. Click "Unlock" to release a lock, or "Unlock All My Locks" to release all of yours
+1. Open the app from any Git repository directory (it will auto-detect)
+2. If the app doesn't detect your repository, click the 📁 folder button and enter the repository path
+3. The app automatically finds your repository's LFS locks
+4. Use the tabs to switch between "My Locks" and "All Locks"
+5. Search to find specific files
+6. Click "Unlock" to release a lock, or "Unlock All My Locks" to release all of yours
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl+R` (or `Cmd+R`) | Refresh lock list |
+| `Ctrl+Shift+I` | Open DevTools |
 | `/` | Focus search bar |
 | `Esc` | Clear search / Close modal |
 
