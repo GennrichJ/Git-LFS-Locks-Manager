@@ -93,7 +93,7 @@ test.describe('Help Modal', () => {
 
     // Tips section has Ctrl+R mentioned
     const tips = page.locator('#help-modal li');
-    await expect(tips).toHaveCount(9); // 4 tips + 2 tab descriptions + 3 unlock descriptions
+    await expect(tips).toHaveCount(10); // 4 tips + 2 tab descriptions + 4 unlock descriptions
     // Check that keyboard shortcuts are mentioned in tips
     await expect(tips.nth(1)).toContainText('Ctrl+R');
   });

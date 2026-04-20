@@ -590,6 +590,17 @@ header h1 {
     background: var(--bg-tertiary);
 }
 
+.btn-warning {
+    color: white;
+    background: var(--color-warning);
+    border-color: var(--color-warning);
+}
+
+.btn-warning:hover:not(:disabled) {
+    background: #e8a820;
+    border-color: #e8a820;
+}
+
 .btn-small {
     padding: 4px 8px;
     font-size: 12px;
@@ -626,6 +637,13 @@ header h1 {
 
 .unlock-all-container {
     padding: 0 16px 16px;
+    flex-shrink: 0;
+}
+
+/* ─── Remove Stale Locks Container ──────────────────────────────── */
+
+#remove-stale-container {
+    padding: 0 16px 12px;
     flex-shrink: 0;
 }
 

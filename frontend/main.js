@@ -55,6 +55,8 @@ const dom = {
     errorRetry: document.getElementById('error-retry'),
     unlockAllContainer: document.getElementById('unlock-all-container'),
     unlockAllBtn: document.getElementById('unlock-all-btn'),
+    removeStaleContainer: document.getElementById('remove-stale-container'),
+    removeStaleBtn: document.getElementById('remove-stale-btn'),
     statusBar: document.getElementById('status-bar'),
     statusIcon: document.getElementById('status-icon'),
     statusText: document.getElementById('status-text'),
@@ -139,13 +141,15 @@ function hideConfirm() {
 }
 
 dom.confirmOk.addEventListener('click', () => {
+    const callback = confirmCallback;
     hideConfirm();
-    if (confirmCallback) confirmCallback(true);
+    if (callback) callback(true);
 });
 
 dom.confirmCancel.addEventListener('click', () => {
+    const callback = confirmCallback;
     hideConfirm();
-    if (confirmCallback) confirmCallback(false);
+    if (callback) callback(false);
 });
 
 dom.modalClose.addEventListener('click', hideConfirm);
@@ -394,6 +398,21 @@ function render() {
         dom.unlockAllContainer.classList.add('hidden');
     }
 
+    // Show/hide remove stale button
+    if (state.activeTab === 'my-lock') {
+        const staleLocks = state.myLocks.filter(l => {
+            const days = typeof l.age_days === 'function' ? l.age_days() : l.age_days;
+            return days > 7;
+        });
+        if (staleLocks.length > 0) {
+            dom.removeStaleContainer.classList.remove('hidden');
+        } else {
+            dom.removeStaleContainer.classList.add('hidden');
+        }
+    } else {
+        dom.removeStaleContainer.classList.add('hidden');
+    }
+
     // Show/hide states
     if (state.loading) {
         showState('loading');
@@ -599,6 +618,42 @@ async function handleUnlockAll() {
     }
 }
 
+async function handleRemoveStale() {
+    try {
+        const staleLocks = state.myLocks.filter(l => {
+            const days = typeof l.age_days === 'function' ? l.age_days() : l.age_days;
+            return days > 7;
+        });
+        const stalePaths = staleLocks.map(l => l.path).join('\n');
+
+        if (!await showConfirm('Remove Stale Locks', `You are about to remove ${staleLocks.length} lock${staleLocks.length > 1 ? 's' : ''} older than 7 days:\n\n${stalePaths}`)) {
+            return;
+        }
+
+        let success = 0;
+        let failed = 0;
+        for (const lock of staleLocks) {
+            const result = await tauriInvoke('unlock_file', { id: lock.id });
+            if (result.success) {
+                success++;
+            } else {
+                failed++;
+            }
+        }
+
+        if (success > 0) {
+            showToast(`Removed ${success} stale lock${success > 1 ? 's' : ''}`, 'success');
+        }
+        if (failed > 0) {
+            showToast(`${failed} lock${failed > 1 ? 's' : ''} could not be removed`, 'error');
+        }
+
+        await refreshLocks();
+    } catch (err) {
+        showToast(`Failed to remove stale locks: ${err.message || err}`, 'error');
+    }
+}
+
 function copyToClipboard(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(() => {
@@ -745,6 +800,7 @@ dom.sortSelect.addEventListener('change', (e) => {
 
 // Unlock all
 dom.unlockAllBtn.addEventListener('click', handleUnlockAll);
+dom.removeStaleBtn.addEventListener('click', handleRemoveStale);
 
 // Refresh
 dom.refreshBtn.addEventListener('click', refreshLocks);

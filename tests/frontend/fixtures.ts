@@ -237,6 +237,10 @@ function generateMockTauriScript(): string {
   const invokeFn = `async function invoke(cmd, args) {
     var repoPath = (args && (args.repoPath || args.repo_path)) || null;
     var isDefaultRepo = (repoPath === null || repoPath === '${DEFAULT_REPO_PATH}');
+    var unlockedIds = window._unlockedIds || (window._unlockedIds = []);
+    function filterUnlocked(locks) {
+      return locks.filter(function(lock) { return unlockedIds.indexOf(lock.id) === -1; });
+    }
     switch (cmd) {
       case 'get_git_info':
         if (repoPath === '/nonexistent/path/that/does/not/exist') {
@@ -260,17 +264,17 @@ function generateMockTauriScript(): string {
           throw new Error('not found: /nonexistent/path/that/does/not/exist');
         }
         if (repoPath === '/home/user/projects/other-repo') {
-          return ${JSON.stringify(MOCK_ALL_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')};
+          return filterUnlocked(${JSON.stringify(MOCK_ALL_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')});
         }
-        return ${JSON.stringify(MOCK_ALL_LOCKS).replace(/<\/script>/gi, '<\\/script>')};
+        return filterUnlocked(${JSON.stringify(MOCK_ALL_LOCKS).replace(/<\/script>/gi, '<\\/script>')});
       case 'get_my_locks':
         if (repoPath === '/nonexistent/path/that/does/not/exist') {
           throw new Error('not found: /nonexistent/path/that/does/not/exist');
         }
         if (repoPath === '/home/user/projects/other-repo') {
-          return ${JSON.stringify(MOCK_MY_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')};
+          return filterUnlocked(${JSON.stringify(MOCK_MY_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')});
         }
-        return ${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')};
+        return filterUnlocked(${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')});
       case 'unlock_file': {
         const id = (args && args.id) || '';
         if (id.startsWith('sha256:d4')) {
@@ -279,6 +283,7 @@ function generateMockTauriScript(): string {
         if (id.startsWith('sha256:e5')) {
           return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id };
         }
+        unlockedIds.push(id);
         return { success: true, message: 'Successfully unlocked', lock_id: id };
       }
       case 'unlock_all_my':

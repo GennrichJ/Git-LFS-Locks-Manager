@@ -141,6 +141,18 @@
             </button>
         </div>
 
+        <!-- Remove Stale Locks Button -->
+        <div class="remove-stale-container hidden" id="remove-stale-container">
+            <button id="remove-stale-btn" class="btn btn-warning btn-large">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 6h18"></path>
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                </svg>
+                Remove Stale Locks (over 7 days)
+            </button>
+        </div>
+
         <!-- Refresh Button -->
         <button id="refresh-btn" class="refresh-btn" title="Refresh (Ctrl+R)" aria-label="Refresh">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -216,6 +228,7 @@
                         <li>Click <strong>Unlock</strong> on an individual file to release its lock</li>
                         <li>Click <strong>Unlock All My Locks</strong> to release all locks you own</li>
                         <li>You can only unlock files you own; files locked by others require their cooperation or an admin</li>
+                        <li>Click <strong>Remove Stale Locks</strong> to bulk-remove your locks that are over 7 days old
                     </ul>
                 </div>
             </div>
