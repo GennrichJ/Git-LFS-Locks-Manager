@@ -140,19 +140,20 @@ function hideConfirm() {
     confirmCallback = null;
 }
 
-dom.confirmOk.addEventListener('click', () => {
+function dismissConfirm(result) {
     const callback = confirmCallback;
+    if (callback) {
+        confirmCallback = null;
+        callback(result);
+    }
     hideConfirm();
-    if (callback) callback(true);
-});
+}
 
-dom.confirmCancel.addEventListener('click', () => {
-    const callback = confirmCallback;
-    hideConfirm();
-    if (callback) callback(false);
-});
+dom.confirmOk.addEventListener('click', () => dismissConfirm(true));
 
-dom.modalClose.addEventListener('click', hideConfirm);
+dom.confirmCancel.addEventListener('click', () => dismissConfirm(false));
+
+dom.modalClose.addEventListener('click', () => dismissConfirm(false));
 
 // ─── Help Modal ────────────────────────────────────────────────────
 
@@ -169,7 +170,7 @@ dom.helpBtn.addEventListener('click', showHelp);
 
 // Close modals on overlay click
 dom.confirmModal.addEventListener('click', (e) => {
-    if (e.target === dom.confirmModal) hideConfirm();
+    if (e.target === dom.confirmModal) dismissConfirm(false);
 });
 dom.helpModal.addEventListener('click', (e) => {
     if (e.target === dom.helpModal) hideHelp();
@@ -179,14 +180,7 @@ dom.helpModal.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         if (!dom.helpModal.classList.contains('hidden')) hideHelp();
-        else if (!dom.confirmModal.classList.contains('hidden')) {
-            const callback = confirmCallback;
-            if (callback) {
-                confirmCallback = null;
-                callback(false);
-            }
-            hideConfirm();
-        }
+        else if (!dom.confirmModal.classList.contains('hidden')) dismissConfirm(false);
     }
 });
 

@@ -51,6 +51,47 @@ test.describe('Confirmation Modal', () => {
     await expect(page.locator('#confirm-modal')).toBeHidden();
   });
 
+  test('Escape resolves promise with false', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+      const promise = showConfirm('Test', 'Test message');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      return await promise;
+    });
+    expect(result).toBe(false);
+  });
+
+  test('OK button resolves promise with true', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+      const promise = showConfirm('Test', 'Test message');
+      document.getElementById('confirm-ok').click();
+      return await promise;
+    });
+    expect(result).toBe(true);
+  });
+
+  test('Cancel button resolves promise with false', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+      const promise = showConfirm('Test', 'Test message');
+      document.getElementById('confirm-cancel').click();
+      return await promise;
+    });
+    expect(result).toBe(false);
+  });
+
+  test('overlay click resolves promise with false', async ({ page }) => {
+    const promise = page.evaluate(() => showConfirm('Test', 'Test message'));
+    await page.locator('#confirm-modal').click({ position: { x: 0, y: 0 } });
+    const result = await promise;
+    expect(result).toBe(false);
+  });
+
+  test('close button resolves promise with false', async ({ page }) => {
+    const promise = page.evaluate(() => showConfirm('Test', 'Test message'));
+    await page.locator('#modal-close').click();
+    const result = await promise;
+    expect(result).toBe(false);
+  });
+
   test('unlock all shows confirmation with lock count', async ({ page }) => {
     await page.locator('#tab-my-lock').click();
     await page.waitForSelector('#locks-list');
