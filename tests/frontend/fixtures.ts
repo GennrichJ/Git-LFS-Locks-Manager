@@ -44,7 +44,7 @@ export const CURRENT_USER: Owner = {
 };
 
 /**
- * Mock Git info response
+ * Mock Git info response for default repo
  */
 export const MOCK_GIT_INFO: GitInfo = {
   repo_path: '/home/user/projects/my-ml-model',
@@ -55,6 +55,24 @@ export const MOCK_GIT_INFO: GitInfo = {
   lfs_initialized: true,
   lfs_server_reachable: true,
 };
+
+/**
+ * Mock Git info response for a different repo
+ */
+export const MOCK_GIT_INFO_2: GitInfo = {
+  repo_path: '/home/user/projects/other-repo',
+  remote_url: 'https://github.com/devteam/other-repo.git',
+  remote_platform: 'GitHub',
+  git_user_name: 'Alice Chen',
+  git_user_email: 'alice@devteam.com',
+  lfs_initialized: true,
+  lfs_server_reachable: true,
+};
+
+/**
+ * Default repo path used by the mock
+ */
+export const DEFAULT_REPO_PATH = '/home/user/projects/my-ml-model';
 
 /**
  * Lock factory with computed age fields (methods to match main.js usage)
@@ -143,6 +161,31 @@ export const MOCK_ALL_LOCKS: Lock[] = [
 ];
 
 /**
+ * Locks for the second mock repo
+ */
+export const MOCK_ALL_LOCKS_2: Lock[] = [
+  makeLock(
+    'sha256:f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2',
+    'assets/heavy_model.bin',
+    Date.now() - 3 * 60 * 60 * 1000, // 3 hours ago
+    { name: 'Dave Kim', email: 'dave@devteam.com' }
+  ),
+  makeLock(
+    'sha256:a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3',
+    'data/dataset_v2.tar',
+    Date.now() - 1 * 24 * 60 * 60 * 1000, // 1 day ago
+    CURRENT_USER
+  ),
+];
+
+/**
+ * My locks for second repo
+ */
+export const MOCK_MY_LOCKS_2: Lock[] = [
+  MOCK_ALL_LOCKS_2[1],
+];
+
+/**
  * My locks - subset of all locks owned by current user
  */
 export const MOCK_MY_LOCKS: Lock[] = [
@@ -172,12 +215,41 @@ export function mockUnlockResult(
  */
 function generateMockTauriScript(): string {
   const invokeFn = `async function invoke(cmd, args) {
+    var repoPath = (args && (args.repoPath || args.repo_path)) || null;
+    var isDefaultRepo = (repoPath === null || repoPath === '${DEFAULT_REPO_PATH}');
     switch (cmd) {
       case 'get_git_info':
+        if (repoPath === '/nonexistent/path/that/does/not/exist') {
+          return {
+            repo_path: '/nonexistent/path/that/does/not/exist',
+            remote_url: null,
+            remote_platform: null,
+            git_user_name: null,
+            git_user_email: null,
+            lfs_initialized: false,
+            lfs_server_reachable: false,
+            error_message: 'not a git repository',
+          };
+        }
+        if (repoPath === '/home/user/projects/other-repo') {
+          return ${JSON.stringify(MOCK_GIT_INFO_2).replace(/<\/script>/gi, '<\\/script>')};
+        }
         return ${JSON.stringify(MOCK_GIT_INFO).replace(/<\/script>/gi, '<\\/script>')};
       case 'get_all_locks':
+        if (repoPath === '/nonexistent/path/that/does/not/exist') {
+          throw new Error('not found: /nonexistent/path/that/does/not/exist');
+        }
+        if (repoPath === '/home/user/projects/other-repo') {
+          return ${JSON.stringify(MOCK_ALL_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')};
+        }
         return ${JSON.stringify(MOCK_ALL_LOCKS).replace(/<\/script>/gi, '<\\/script>')};
       case 'get_my_locks':
+        if (repoPath === '/nonexistent/path/that/does/not/exist') {
+          throw new Error('not found: /nonexistent/path/that/does/not/exist');
+        }
+        if (repoPath === '/home/user/projects/other-repo') {
+          return ${JSON.stringify(MOCK_MY_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')};
+        }
         return ${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')};
       case 'unlock_file': {
         const id = (args && args.id) || '';

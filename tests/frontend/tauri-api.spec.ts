@@ -12,6 +12,9 @@ test.describe('Tauri API Compatibility', () => {
       window.__TAURI__ = {
         core: {
           invoke: async function(cmd, args) {
+            if (cmd === 'get_all_locks' || cmd === 'get_my_locks') {
+              return [];
+            }
             return {
               repo_path: '/test/repo',
               remote_url: 'https://github.com/test/repo.git',
@@ -27,12 +30,12 @@ test.describe('Tauri API Compatibility', () => {
     `);
 
     await page.goto(FILE_URL);
-    await page.waitForSelector('#locks-list');
+    await page.waitForSelector('#status-bar');
 
     // App should load successfully with Tauri 2 structure
     await expect(page.locator('#status-bar')).toBeVisible();
     await expect(page.locator('#status-icon')).toContainText('✅');
-    await expect(page.locator('#locks-list')).toBeVisible();
+    await expect(page.locator('#empty-state')).toBeVisible();
   });
 
   test('loadTauri finds invoke at __TAURI__.invoke (Tauri 1 fallback)', async ({ page }) => {

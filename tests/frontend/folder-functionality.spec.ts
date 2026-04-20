@@ -1,0 +1,111 @@
+import { test, expect } from '@playwright/test';
+import { MOCK_TAURI_SCRIPT } from './fixtures';
+
+test.describe('Folder Picker - Functionality', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(MOCK_TAURI_SCRIPT);
+    await page.goto('/');
+    await expect(page.locator('#app')).toBeVisible();
+    await page.waitForSelector('#locks-list');
+  });
+
+  test('status bar shows current repo path on load', async ({ page }) => {
+    await expect(page.locator('#repo-path')).toBeVisible();
+    await expect(page.locator('#repo-path')).toContainText('my-ml-model');
+  });
+
+  test('switching to a different valid repo loads that repo data', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/home/user/projects/other-repo');
+    await input.press('Enter');
+
+    await expect(input).not.toBeVisible();
+    await expect(page.locator('#repo-path')).toContainText('other-repo');
+
+    const lockCards = page.locator('.lock-card');
+    await expect(lockCards).toHaveCount(2);
+  });
+
+  test('switching repo updates lock count badges', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/home/user/projects/other-repo');
+    await input.press('Enter');
+
+    const myLockCount = page.locator('#tab-my-lock .tab-count');
+    const allLockCount = page.locator('#tab-all-lock .tab-count');
+
+    await expect(myLockCount).toContainText('1');
+    await expect(allLockCount).toContainText('2');
+  });
+
+  test('entering a non-existent path shows error state', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/nonexistent/path/that/does/not/exist');
+    await input.press('Enter');
+
+    await expect(page.locator('#error-state')).toBeVisible();
+    await expect(page.locator('#error-title')).toBeVisible();
+  });
+
+  test('error state for non-existent path shows error message', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/nonexistent/path/that/does/not/exist');
+    await input.press('Enter');
+
+    const errorMsg = page.locator('#error-message');
+    await expect(errorMsg).toBeVisible();
+  });
+
+  test('error state has retry button', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/nonexistent/path/that/does/not/exist');
+    await input.press('Enter');
+
+    const retryBtn = page.locator('#error-retry');
+    await expect(retryBtn).toBeVisible();
+    await expect(retryBtn).toContainText('Try Again');
+  });
+
+  test('retry button reloads the current repo', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/nonexistent/path/that/does/not/exist');
+    await input.press('Enter');
+
+    await expect(page.locator('#error-state')).toBeVisible();
+
+    await page.locator('#error-retry').click();
+
+    await expect(page.locator('#error-state')).toBeHidden();
+    await expect(page.locator('#locks-list')).toBeVisible();
+  });
+
+  test('status bar shows error info for non-LFS repo', async ({ page }) => {
+    await page.locator('#open-folder-btn').click();
+    const input = page.locator('#repo-path-input');
+    await expect(input).toBeVisible();
+
+    await input.fill('/nonexistent/path/that/does/not/exist');
+    await input.press('Enter');
+
+    await expect(page.locator('#status-bar')).toBeVisible();
+    await expect(page.locator('#status-icon')).toContainText('⚠️');
+  });
+});

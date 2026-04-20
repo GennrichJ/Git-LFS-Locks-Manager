@@ -17,7 +17,7 @@ async function loadTauri() {
 
 function tauriInvoke(cmd, args = {}) {
     if (state.repoPath) {
-        args.repo_path = state.repoPath;
+        args.repoPath = state.repoPath;
     }
     return __TAURI_INVOKE__(cmd, args);
 }
@@ -629,11 +629,15 @@ function fallbackCopy(text) {
 
 // ─── Data Loading ──────────────────────────────────────────────────
 
-async function loadGitInfo() {
+async function loadGitInfo(overwriteInput = false) {
     try {
         const info = await tauriInvoke('get_git_info');
-        state.repoPath = info.repo_path;
-        dom.repoPathInput.value = info.repo_path;
+        if (!state.repoPath) {
+            state.repoPath = info.repo_path;
+        }
+        if (overwriteInput) {
+            dom.repoPathInput.value = info.repo_path;
+        }
         updateStatusBar(info);
     } catch (err) {
         dom.statusBar.classList.remove('hidden');
@@ -667,7 +671,14 @@ async function refreshLocks() {
         state.loading = false;
 
         if (!state.gitInfo?.lfs_initialized) {
-            render();
+            const msg = err.message || err.toString();
+            if (msg.includes('not found') || msg.includes('no such')) {
+                showError('Repository Not Found',
+                    'The specified path does not exist or is not a valid Git repository.');
+            } else {
+                showError('LFS Not Initialized',
+                    'Git LFS is not initialized in this repository.');
+            }
             return;
         }
 
@@ -739,7 +750,11 @@ dom.unlockAllBtn.addEventListener('click', handleUnlockAll);
 dom.refreshBtn.addEventListener('click', refreshLocks);
 
 // Error retry
-dom.errorRetry.addEventListener('click', refreshLocks);
+dom.errorRetry.addEventListener('click', async () => {
+    state.repoPath = null;
+    await loadGitInfo();
+    await refreshLocks();
+});
 
 // Theme toggle
 dom.themeToggle.addEventListener('click', toggleTheme);
@@ -757,7 +772,9 @@ document.addEventListener('keydown', (e) => {
     }
     // / to focus search (only when not in an input)
     if (e.key === '/') {
-        if (!isInputFocused()) {
+        if (document.activeElement === dom.searchInput) {
+            e.preventDefault();
+        } else if (!isInputFocused()) {
             e.preventDefault();
             dom.searchInput.focus();
         }
@@ -799,7 +816,7 @@ if (dom.repoPathInput) {
                 state.repoPath = path;
                 dom.repoPathInput.classList.remove('visible');
                 dom.statusBar.classList.add('hidden');
-                await loadGitInfo();
+                await loadGitInfo(true);
                 await refreshLocks();
             }
         }
