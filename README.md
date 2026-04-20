@@ -11,6 +11,8 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - **Lock age indicators** — Visual cues for how long files have been locked (green/yellow/red)
 - **Dark & light themes** — Toggle between themes, preference is saved automatically
 - **Copy lock IDs** — One-click copy for sharing lock IDs
+- **Remove Stale Locks** — Bulk-remove locks older than 7 days
+- **Per-file unlock results** — See individual success/failure when unlocking multiple files
 - **Platform detection** — Recognizes GitHub, GitLab, Bitbucket, and Azure DevOps remotes
 - **Keyboard shortcuts** — `Ctrl+R` to refresh, `/` to focus search, `Esc` to close modals
 
@@ -86,7 +88,7 @@ This launches the app with hot-reload for the frontend.
 3. The app automatically finds your repository's LFS locks
 4. Use the tabs to switch between "My Locks" and "All Locks"
 5. Search to find specific files
-6. Click "Unlock" to release a lock, or "Unlock All My Locks" to release all of yours
+6. Click "Unlock" to release a lock, "Unlock All My Locks" to release all of yours, or "Remove Stale Locks" to bulk-remove locks older than 7 days
 
 ## Keyboard Shortcuts
 
