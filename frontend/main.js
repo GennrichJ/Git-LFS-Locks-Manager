@@ -730,7 +730,7 @@ async function loadGitInfo(overwriteInput = false) {
     }
 }
 
-async function refreshLocks() {
+async function refreshLocks(showToastMsg = true) {
     state.loading = true;
     render();
 
@@ -744,7 +744,9 @@ async function refreshLocks() {
         state.loading = false;
         render();
         updateRefreshTime();
-        showToast('Locks refreshed', 'success', 2000);
+        if (showToastMsg) {
+            showToast('Locks refreshed', 'success', 2000);
+        }
     } catch (err) {
         state.loading = false;
 
@@ -881,7 +883,7 @@ window.addEventListener('focus', () => {
     const now = Date.now();
     if (now - lastFocusRefresh >= FOCUS_REFRESH_COOLDOWN_MS) {
         lastFocusRefresh = now;
-        refreshLocks();
+        refreshLocks(false);
     }
 });
 
@@ -922,7 +924,7 @@ async function init() {
     }
 
     await loadGitInfo();
-    await refreshLocks();
+    await refreshLocks(false);
 
     // Update time display periodically
     setInterval(updateRefreshTime, 60000);

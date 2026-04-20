@@ -37,4 +37,39 @@ test.describe('Focus Debounce', () => {
     const count = await page.evaluate(() => (window as any)._invokeCount || 0);
     expect(count).toBeLessThanOrEqual(2); // 1 initial load + at most 1 from focus
   });
+
+  test('window focus event does not show refresh toast', async ({ page }) => {
+    // Count toasts before focus event
+    const toastsBefore = await page.locator('.toast').count();
+
+    // Simulate a focus event
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+    // Wait for refresh to complete
+    await page.waitForTimeout(500);
+
+    // No new toast should have appeared (focus refresh is silent)
+    const toastsAfter = await page.locator('.toast').count();
+    expect(toastsAfter).toBe(toastsBefore);
+  });
+
+  test('initial page load does not show refresh toast', async ({ page }) => {
+    // Navigate to a fresh page and wait for it to fully load
+    await page.goto('/');
+    await page.waitForSelector('#locks-list');
+    await page.waitForTimeout(500);
+
+    // There should be no "Locks refreshed" toast from initial load
+    const toasts = await page.locator('.toast').all();
+    const refreshToasts = toasts.filter(t => {
+      return t.textContent().then(text => text.includes('Locks refreshed'));
+    });
+
+    // Initial load should not show the "Locks refreshed" toast
+    // (the toast only shows on explicit user actions)
+    for (const toast of toasts) {
+      const text = await toast.textContent();
+      expect(text).not.toContain('Locks refreshed');
+    }
+  });
 });
