@@ -179,7 +179,14 @@ dom.helpModal.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         if (!dom.helpModal.classList.contains('hidden')) hideHelp();
-        else if (!dom.confirmModal.classList.contains('hidden')) hideConfirm();
+        else if (!dom.confirmModal.classList.contains('hidden')) {
+            const callback = confirmCallback;
+            if (callback) {
+                confirmCallback = null;
+                callback(false);
+            }
+            hideConfirm();
+        }
     }
 });
 
