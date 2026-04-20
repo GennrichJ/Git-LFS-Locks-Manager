@@ -27,7 +27,7 @@ function tauriInvoke(cmd, args = {}) {
 const state = {
     allLocks: [],
     myLocks: [],
-    activeTab: 'all-lock',
+    activeTab: 'my-lock',
     searchQuery: '',
     sortBy: 'path-asc',
     loading: false,
