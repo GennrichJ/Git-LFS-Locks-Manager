@@ -340,7 +340,14 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
     } else {
         find_git_root(None).map_err(|e| e.to_string())?
     };
-    let email = run_git(
+    let user_name = run_git(
+        &["config", "user.name"],
+        Some(&repo_path),
+    )
+    .ok()
+    .map(|s| s.trim().to_string());
+
+    let user_email = run_git(
         &["config", "user.email"],
         Some(&repo_path),
     )
@@ -350,12 +357,15 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
     Ok(all_locks
         .into_iter()
         .filter(|lock| {
-            if let Some(user_email) = &email {
-                lock.owner.email.to_lowercase() == user_email.to_lowercase()
-                    || lock.owner.name.to_lowercase() == user_email.to_lowercase()
-            } else {
-                false
-            }
+            let name_matches = user_name
+                .as_ref()
+                .map(|n| lock.owner.name.to_lowercase() == n.to_lowercase())
+                .unwrap_or(false);
+            let email_matches = user_email
+                .as_ref()
+                .map(|e| lock.owner.email.to_lowercase() == e.to_lowercase())
+                .unwrap_or(false);
+            name_matches || email_matches
         })
         .collect())
 }
@@ -951,5 +961,235 @@ mod tests {
         }
 
         best_score
+    }
+
+    // ── get_my_locks filter tests ─────────────────────────────
+
+    fn locks_filtered_by_owner(
+        locks: Vec<Lock>,
+        user_name: Option<String>,
+        user_email: Option<String>,
+    ) -> Vec<Lock> {
+        locks
+            .into_iter()
+            .filter(|lock| {
+                let name_matches = user_name
+                    .as_ref()
+                    .map(|n| lock.owner.name.to_lowercase() == n.to_lowercase())
+                    .unwrap_or(false);
+                let email_matches = user_email
+                    .as_ref()
+                    .map(|e| lock.owner.email.to_lowercase() == e.to_lowercase())
+                    .unwrap_or(false);
+                name_matches || email_matches
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_filter_by_email_match() {
+        let locks = vec![
+            Lock {
+                id: "1".to_string(),
+                path: "a.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Alice".to_string(),
+                    email: "alice@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+            Lock {
+                id: "2".to_string(),
+                path: "b.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Bob".to_string(),
+                    email: "bob@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+        ];
+
+        let result = locks_filtered_by_owner(
+            locks,
+            Some("Alice".to_string()),
+            Some("alice@example.com".to_string()),
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].id, "1");
+    }
+
+    #[test]
+    fn test_filter_by_name_match() {
+        let locks = vec![
+            Lock {
+                id: "1".to_string(),
+                path: "a.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Alice".to_string(),
+                    email: "alice@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+            Lock {
+                id: "2".to_string(),
+                path: "b.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Bob".to_string(),
+                    email: "bobby@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+        ];
+
+        let result = locks_filtered_by_owner(
+            locks,
+            Some("Bob".to_string()),
+            Some("alice@example.com".to_string()),
+        );
+        assert_eq!(result.len(), 2);
+    }
+
+    #[test]
+    fn test_filter_by_name_only() {
+        let locks = vec![
+            Lock {
+                id: "1".to_string(),
+                path: "a.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Alice".to_string(),
+                    email: "alice@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+            Lock {
+                id: "2".to_string(),
+                path: "b.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Bob".to_string(),
+                    email: "bobby@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+        ];
+
+        // Only name provided, should match by name only
+        let result = locks_filtered_by_owner(
+            locks,
+            Some("Bob".to_string()),
+            None,
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].id, "2");
+    }
+
+    #[test]
+    fn test_filter_name_does_not_match_email() {
+        // This was the bug: comparing name to email would match incorrectly
+        let locks = vec![Lock {
+            id: "1".to_string(),
+            path: "a.bin".to_string(),
+            locked_at: Utc::now().to_rfc3339(),
+            owner: Owner {
+                name: "Alice".to_string(),
+                email: "alice@example.com".to_string(),
+            },
+            local_time: Utc::now(),
+        }];
+
+        // User with name "Alice" but different email should still match by name
+        let result = locks_filtered_by_owner(
+            locks.clone(),
+            Some("Alice".to_string()),
+            Some("different@example.com".to_string()),
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].id, "1");
+
+        // User with email "alice@example.com" but different name should still match by email
+        let result2 = locks_filtered_by_owner(
+            locks,
+            Some("Alice Smith".to_string()),
+            Some("alice@example.com".to_string()),
+        );
+        assert_eq!(result2.len(), 1);
+        assert_eq!(result2[0].id, "1");
+    }
+
+    #[test]
+    fn test_filter_no_match() {
+        let locks = vec![
+            Lock {
+                id: "1".to_string(),
+                path: "a.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Alice".to_string(),
+                    email: "alice@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+            Lock {
+                id: "2".to_string(),
+                path: "b.bin".to_string(),
+                locked_at: Utc::now().to_rfc3339(),
+                owner: Owner {
+                    name: "Bob".to_string(),
+                    email: "bob@example.com".to_string(),
+                },
+                local_time: Utc::now(),
+            },
+        ];
+
+        let result = locks_filtered_by_owner(
+            locks,
+            Some("Charlie".to_string()),
+            Some("charlie@example.com".to_string()),
+        );
+        assert_eq!(result.len(), 0);
+    }
+
+    #[test]
+    fn test_filter_case_insensitive() {
+        let locks = vec![Lock {
+            id: "1".to_string(),
+            path: "a.bin".to_string(),
+            locked_at: Utc::now().to_rfc3339(),
+            owner: Owner {
+                name: "Alice".to_string(),
+                email: "Alice@Example.COM".to_string(),
+            },
+            local_time: Utc::now(),
+        }];
+
+        let result = locks_filtered_by_owner(
+            locks,
+            Some("alice".to_string()),
+            Some("alice@example.com".to_string()),
+        );
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].id, "1");
+    }
+
+    #[test]
+    fn test_filter_no_user_creds_returns_empty() {
+        let locks = vec![Lock {
+            id: "1".to_string(),
+            path: "a.bin".to_string(),
+            locked_at: Utc::now().to_rfc3339(),
+            owner: Owner {
+                name: "Alice".to_string(),
+                email: "alice@example.com".to_string(),
+            },
+            local_time: Utc::now(),
+        }];
+
+        let result = locks_filtered_by_owner(locks, None, None);
+        assert_eq!(result.len(), 0);
     }
 }
