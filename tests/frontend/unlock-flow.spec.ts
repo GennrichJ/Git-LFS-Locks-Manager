@@ -103,4 +103,67 @@ test.describe('Unlock Flow', () => {
     // Verify the unlock button has data-path attribute
     await expect(unlockBtn).toHaveAttribute('data-path', 'models/bias.bin');
   });
+
+  test('unlock buttons are disabled while confirmation modal is shown', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+
+    await unlockBtn.click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+
+    // The clicked button should be disabled
+    await expect(unlockBtn).toBeDisabled();
+
+    // All other unlock buttons should also be disabled
+    const allUnlockBtns = page.locator('[data-action="unlock"]');
+    await expect(allUnlockBtns.first()).toBeDisabled();
+  });
+
+  test('unlock buttons are re-enabled after unlock operation completes', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+
+    await unlockBtn.click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(unlockBtn).toBeDisabled();
+
+    // Confirm the unlock
+    await page.locator('#confirm-ok').click();
+
+    // Modal should be hidden
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+
+    // Buttons should be re-enabled after refresh
+    await expect(unlockBtn).toBeEnabled();
+  });
+
+  test('unlock buttons are re-enabled after user cancels', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+
+    await unlockBtn.click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(unlockBtn).toBeDisabled();
+
+    // Cancel the unlock
+    await page.locator('#confirm-cancel').click();
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+
+    // Buttons should be re-enabled
+    await expect(unlockBtn).toBeEnabled();
+  });
+
+  test('unlock all buttons are disabled during confirmation and operation', async ({ page }) => {
+    await page.locator('#tab-my-lock').click();
+    await page.waitForSelector('#locks-list');
+
+    const unlockAllBtn = page.locator('#unlock-all-btn');
+
+    await unlockAllBtn.click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+
+    // Unlock all button should be disabled
+    await expect(unlockAllBtn).toBeDisabled();
+
+    // Individual unlock buttons should also be disabled
+    const allUnlockBtns = page.locator('[data-action="unlock"]');
+    await expect(allUnlockBtns.first()).toBeDisabled();
+  });
 });

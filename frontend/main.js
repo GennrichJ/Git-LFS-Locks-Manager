@@ -578,61 +578,94 @@ function escapeRegex(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// ─── Button State Helpers ──────────────────────────────────────────
+
+function disableAllUnlockButtons() {
+    document.querySelectorAll('[data-action="unlock"]').forEach(btn => {
+        btn.disabled = true;
+    });
+    const unlockAllBtn = document.getElementById('unlock-all-btn');
+    if (unlockAllBtn) unlockAllBtn.disabled = true;
+    const removeStaleBtn = document.getElementById('remove-stale-btn');
+    if (removeStaleBtn) removeStaleBtn.disabled = true;
+}
+
+function enableAllUnlockButtons() {
+    document.querySelectorAll('[data-action="unlock"]').forEach(btn => {
+        btn.disabled = false;
+    });
+    const unlockAllBtn = document.getElementById('unlock-all-btn');
+    if (unlockAllBtn) unlockAllBtn.disabled = false;
+    const removeStaleBtn = document.getElementById('remove-stale-btn');
+    if (removeStaleBtn) removeStaleBtn.disabled = false;
+}
+
 // ─── Actions ───────────────────────────────────────────────────────
 
 async function handleUnlock(id, path = '') {
-    if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? The lock will be released and the owner can edit it again.')) {
-        return;
-    }
-
+    disableAllUnlockButtons();
     try {
-        const result = await tauriInvoke('unlock_file', { id, path });
-        if (result.success) {
-            showToast(result.message, 'success');
-            await refreshLocks();
-        } else {
-            showToast(result.message, 'error');
+        if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? The lock will be released and the owner can edit it again.')) {
+            return;
         }
-    } catch (err) {
-        showToast(`Failed to unlock: ${err.message || err}`, 'error');
+
+        try {
+            const result = await tauriInvoke('unlock_file', { id, path });
+            if (result.success) {
+                showToast(result.message, 'success');
+                await refreshLocks();
+            } else {
+                showToast(result.message, 'error');
+            }
+        } catch (err) {
+            showToast(`Failed to unlock: ${err.message || err}`, 'error');
+        }
+    } finally {
+        enableAllUnlockButtons();
     }
 }
 
 async function handleUnlockAll() {
-    if (!await showConfirm('Unlock All Locks', `You are about to unlock all ${state.myLocks.length} files you own. The owners of those files will be able to edit them again.`)) {
-        return;
-    }
-
+    disableAllUnlockButtons();
     try {
-        const results = await tauriInvoke('unlock_all_my');
-        const successResults = results.filter(r => r.success);
-        const failedResults = results.filter(r => !r.success);
+        if (!await showConfirm('Unlock All Locks', `You are about to unlock all ${state.myLocks.length} files you own. The owners of those files will be able to edit them again.`)) {
+            return;
+        }
 
-        let msg = '';
-        for (const r of successResults) {
-            if (r.path) {
-                msg += `✓ ${r.path}\n`;
+        try {
+            const results = await tauriInvoke('unlock_all_my');
+            const successResults = results.filter(r => r.success);
+            const failedResults = results.filter(r => !r.success);
+
+            let msg = '';
+            for (const r of successResults) {
+                if (r.path) {
+                    msg += `✓ ${r.path}\n`;
+                }
             }
-        }
-        for (const r of failedResults) {
-            if (r.path) {
-                msg += `✗ ${r.path}: ${r.message}\n`;
-            } else {
-                msg += `✗ ${r.message}\n`;
+            for (const r of failedResults) {
+                if (r.path) {
+                    msg += `✗ ${r.path}: ${r.message}\n`;
+                } else {
+                    msg += `✗ ${r.message}\n`;
+                }
             }
-        }
 
-        if (msg) {
-            showToast(msg.trim(), successResults.length > 0 ? 'success' : 'error');
-        }
+            if (msg) {
+                showToast(msg.trim(), successResults.length > 0 ? 'success' : 'error');
+            }
 
-        await refreshLocks();
-    } catch (err) {
-        showToast(`Failed to unlock: ${err.message || err}`, 'error');
+            await refreshLocks();
+        } catch (err) {
+            showToast(`Failed to unlock: ${err.message || err}`, 'error');
+        }
+    } finally {
+        enableAllUnlockButtons();
     }
 }
 
 async function handleRemoveStale() {
+    disableAllUnlockButtons();
     try {
         const staleLocks = state.myLocks.filter(l => {
             const days = typeof l.age_days === 'function' ? l.age_days() : l.age_days;
@@ -644,36 +677,40 @@ async function handleRemoveStale() {
             return;
         }
 
-        let success = 0;
-        let failed = 0;
-        let msg = '';
-        for (const lock of staleLocks) {
-            const result = await tauriInvoke('unlock_file', { id: lock.id, path: lock.path });
-            if (result.success) {
-                success++;
-                if (result.path) {
-                    msg += `✓ ${result.path}\n`;
-                }
-            } else {
-                failed++;
-                if (result.path) {
-                    msg += `✗ ${result.path}: ${result.message}\n`;
+        try {
+            let success = 0;
+            let failed = 0;
+            let msg = '';
+            for (const lock of staleLocks) {
+                const result = await tauriInvoke('unlock_file', { id: lock.id, path: lock.path });
+                if (result.success) {
+                    success++;
+                    if (result.path) {
+                        msg += `✓ ${result.path}\n`;
+                    }
                 } else {
-                    msg += `✗ ${result.message}\n`;
+                    failed++;
+                    if (result.path) {
+                        msg += `✗ ${result.path}: ${result.message}\n`;
+                    } else {
+                        msg += `✗ ${result.message}\n`;
+                    }
                 }
             }
-        }
 
-        if (success > 0) {
-            showToast(msg.trim(), 'success');
-        }
-        if (failed > 0) {
-            showToast(`${failed} lock${failed > 1 ? 's' : ''} could not be removed`, 'error');
-        }
+            if (success > 0) {
+                showToast(msg.trim(), 'success');
+            }
+            if (failed > 0) {
+                showToast(`${failed} lock${failed > 1 ? 's' : ''} could not be removed`, 'error');
+            }
 
-        await refreshLocks();
-    } catch (err) {
-        showToast(`Failed to remove stale locks: ${err.message || err}`, 'error');
+            await refreshLocks();
+        } catch (err) {
+            showToast(`Failed to remove stale locks: ${err.message || err}`, 'error');
+        }
+    } finally {
+        enableAllUnlockButtons();
     }
 }
 
