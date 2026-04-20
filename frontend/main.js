@@ -851,9 +851,16 @@ function isInputFocused() {
     return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
 }
 
-// Auto-refresh on focus
+// Auto-refresh on focus (debounced: max once per 5 seconds)
+const FOCUS_REFRESH_COOLDOWN_MS = 5000;
+let lastFocusRefresh = 0;
+
 window.addEventListener('focus', () => {
-    refreshLocks();
+    const now = Date.now();
+    if (now - lastFocusRefresh >= FOCUS_REFRESH_COOLDOWN_MS) {
+        lastFocusRefresh = now;
+        refreshLocks();
+    }
 });
 
 // Open folder button - show the path input
