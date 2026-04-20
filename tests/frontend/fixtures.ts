@@ -33,6 +33,7 @@ export interface UnlockResult {
   success: boolean;
   message: string;
   lock_id: string;
+  path: string;
 }
 
 /**
@@ -220,12 +221,14 @@ export const MOCK_MY_LOCKS: Lock[] = [
 export function mockUnlockResult(
   id: string,
   success: boolean = true,
-  message: string = 'Successfully unlocked'
+  message: string = 'Successfully unlocked',
+  path: string = ''
 ): UnlockResult {
   return {
     success,
     message,
     lock_id: id,
+    path,
   };
 }
 
@@ -277,18 +280,19 @@ function generateMockTauriScript(): string {
         return filterUnlocked(${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')});
       case 'unlock_file': {
         const id = (args && args.id) || '';
+        const path = (args && args.path) || '';
         if (id.startsWith('sha256:d4')) {
-          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id };
+          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
         }
         if (id.startsWith('sha256:e5')) {
-          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id };
+          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
         }
         unlockedIds.push(id);
-        return { success: true, message: 'Successfully unlocked', lock_id: id };
+        return { success: true, message: 'Successfully unlocked', lock_id: id, path };
       }
       case 'unlock_all_my':
         return ${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')}.map(function(lock) {
-          return { success: true, message: 'Successfully unlocked', lock_id: lock.id };
+          return { success: true, message: 'Successfully unlocked', lock_id: lock.id, path: lock.path };
         });
       case 'validate_lfs':
         return {

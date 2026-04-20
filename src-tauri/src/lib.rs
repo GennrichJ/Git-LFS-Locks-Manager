@@ -99,6 +99,7 @@ pub struct UnlockResult {
     pub success: bool,
     pub message: String,
     pub lock_id: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -411,9 +412,9 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
 }
 
 #[tauri::command]
-async fn unlock_file(id: String, repo_path: Option<String>) -> Result<UnlockResult, String> {
-    let repo_path = if let Some(path) = repo_path {
-        PathBuf::from(path)
+async fn unlock_file(id: String, repo_path: Option<String>, path: Option<String>) -> Result<UnlockResult, String> {
+    let repo_path = if let Some(p) = repo_path {
+        PathBuf::from(p)
     } else {
         find_git_root(None).map_err(|e| e.to_string())?
     };
@@ -428,6 +429,7 @@ async fn unlock_file(id: String, repo_path: Option<String>) -> Result<UnlockResu
             success: true,
             message: format!("Successfully unlocked: {}", id.chars().take(12).collect::<String>()),
             lock_id: id,
+            path: path.unwrap_or_default(),
         }),
         Err(e) => {
             let err_str = e.to_string();
@@ -446,6 +448,7 @@ async fn unlock_file(id: String, repo_path: Option<String>) -> Result<UnlockResu
                 success,
                 message,
                 lock_id: id,
+                path: path.unwrap_or_default(),
             })
         }
     }
@@ -460,16 +463,19 @@ async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, S
             success: true,
             message: "No locks to unlock.".to_string(),
             lock_id: String::new(),
+            path: String::new(),
         }]);
     }
 
     let mut results = Vec::new();
     for lock in my_locks {
-        let result = unlock_file(lock.id, repo_path.clone()).await;
+        let path = lock.path.clone();
+        let result = unlock_file(lock.id, repo_path.clone(), Some(path.clone())).await;
         results.push(result.unwrap_or_else(|e| UnlockResult {
             success: false,
             message: e,
             lock_id: String::new(),
+            path,
         }));
     }
 
@@ -1306,5 +1312,62 @@ mod tests {
         ).unwrap();
         let result = check_lfs_server_reachable(tmp.path()).await;
         assert_eq!(result, Some(false));
+    }
+
+    // ── UnlockResult path field tests ─────────────────────────
+
+    #[test]
+    fn test_unlock_result_serialization_with_path() {
+        let result = UnlockResult {
+            success: true,
+            message: "Successfully unlocked".to_string(),
+            lock_id: "sha256:abc123".to_string(),
+            path: "models/training_data.bin".to_string(),
+        };
+
+        let json = serde_json::to_string(&result).unwrap();
+        let deserialized: UnlockResult = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.path, "models/training_data.bin");
+        assert_eq!(deserialized.lock_id, "sha256:abc123");
+        assert!(deserialized.success);
+    }
+
+    #[test]
+    fn test_unlock_result_empty_path() {
+        let result = UnlockResult {
+            success: false,
+            message: "Permission denied".to_string(),
+            lock_id: "sha256:def456".to_string(),
+            path: String::new(),
+        };
+
+        assert_eq!(result.path, "");
+        assert!(!result.success);
+    }
+
+    #[test]
+    fn test_unlock_result_vec_serialization() {
+        let results = vec![
+            UnlockResult {
+                success: true,
+                message: "Unlocked".to_string(),
+                lock_id: "sha256:1".to_string(),
+                path: "file1.bin".to_string(),
+            },
+            UnlockResult {
+                success: false,
+                message: "Permission denied".to_string(),
+                lock_id: "sha256:2".to_string(),
+                path: "file2.bin".to_string(),
+            },
+        ];
+
+        let json = serde_json::to_string(&results).unwrap();
+        let deserialized: Vec<UnlockResult> = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.len(), 2);
+        assert_eq!(deserialized[0].path, "file1.bin");
+        assert_eq!(deserialized[1].path, "file2.bin");
+        assert!(deserialized[0].success);
+        assert!(!deserialized[1].success);
     }
 }

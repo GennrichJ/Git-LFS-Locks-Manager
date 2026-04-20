@@ -527,7 +527,7 @@ function renderLockList(locks) {
                         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
                 </button>
-                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" title="${isOwned ? 'Unlock this file' : 'Unlock this file (may require admin)'}">
+                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" data-path="${escapeHtml(lock.path)}" title="${isOwned ? 'Unlock this file' : 'Unlock this file (may require admin)'}">
                     ${isOwned ? 'Unlock' : 'Unlock'}
                 </button>
             </div>
@@ -539,8 +539,10 @@ function renderLockList(locks) {
     // Bind click handlers
     dom.locksList.querySelectorAll('[data-action="unlock"]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
-            const id = e.target.closest('[data-action="unlock"]').dataset.id;
-            handleUnlock(id);
+            const btnEl = e.target.closest('[data-action="unlock"]');
+            const id = btnEl.dataset.id;
+            const path = btnEl.dataset.path || '';
+            handleUnlock(id, path);
         });
     });
 
@@ -578,13 +580,13 @@ function escapeRegex(string) {
 
 // ─── Actions ───────────────────────────────────────────────────────
 
-async function handleUnlock(id) {
+async function handleUnlock(id, path = '') {
     if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? The lock will be released and the owner can edit it again.')) {
         return;
     }
 
     try {
-        const result = await tauriInvoke('unlock_file', { id });
+        const result = await tauriInvoke('unlock_file', { id, path });
         if (result.success) {
             showToast(result.message, 'success');
             await refreshLocks();
@@ -603,14 +605,25 @@ async function handleUnlockAll() {
 
     try {
         const results = await tauriInvoke('unlock_all_my');
-        const success = results.filter(r => r.success).length;
-        const failed = results.filter(r => !r.success).length;
+        const successResults = results.filter(r => r.success);
+        const failedResults = results.filter(r => !r.success);
 
-        if (success > 0) {
-            showToast(`Unlocked ${success} file${success > 1 ? 's' : ''}`, 'success');
+        let msg = '';
+        for (const r of successResults) {
+            if (r.path) {
+                msg += `✓ ${r.path}\n`;
+            }
         }
-        if (failed > 0) {
-            showToast(`${failed} file${failed > 1 ? 's' : ''} could not be unlocked`, 'error');
+        for (const r of failedResults) {
+            if (r.path) {
+                msg += `✗ ${r.path}: ${r.message}\n`;
+            } else {
+                msg += `✗ ${r.message}\n`;
+            }
+        }
+
+        if (msg) {
+            showToast(msg.trim(), successResults.length > 0 ? 'success' : 'error');
         }
 
         await refreshLocks();
@@ -633,17 +646,26 @@ async function handleRemoveStale() {
 
         let success = 0;
         let failed = 0;
+        let msg = '';
         for (const lock of staleLocks) {
-            const result = await tauriInvoke('unlock_file', { id: lock.id });
+            const result = await tauriInvoke('unlock_file', { id: lock.id, path: lock.path });
             if (result.success) {
                 success++;
+                if (result.path) {
+                    msg += `✓ ${result.path}\n`;
+                }
             } else {
                 failed++;
+                if (result.path) {
+                    msg += `✗ ${result.path}: ${result.message}\n`;
+                } else {
+                    msg += `✗ ${result.message}\n`;
+                }
             }
         }
 
         if (success > 0) {
-            showToast(`Removed ${success} stale lock${success > 1 ? 's' : ''}`, 'success');
+            showToast(msg.trim(), 'success');
         }
         if (failed > 0) {
             showToast(`${failed} lock${failed > 1 ? 's' : ''} could not be removed`, 'error');

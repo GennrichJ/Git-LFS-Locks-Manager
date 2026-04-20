@@ -77,4 +77,30 @@ test.describe('Unlock Flow', () => {
     const bobCard = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("validation_set.csv")') });
     await expect(bobCard).toHaveClass(/lock-other/);
   });
+
+  test('unlock all my locks shows per-file results in toast', async ({ page }) => {
+    await page.locator('#tab-my-lock').click();
+    await page.waitForSelector('#locks-list');
+
+    await page.locator('#unlock-all-btn').click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await page.locator('#confirm-ok').click();
+
+    // Wait for toast with per-file results (the one containing file paths)
+    const toast = page.locator('.toast').filter({ hasText: 'model_v1.bin' });
+    await expect(toast).toBeVisible();
+
+    // Toast should contain file paths (per-lock results)
+    const toastText = await toast.textContent();
+    expect(toastText).toContain('model_v1.bin');
+    expect(toastText).toContain('training_data.csv');
+  });
+
+  test('unlock file button passes path to backend', async ({ page }) => {
+    const biasCard = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("bias.bin")') });
+    const unlockBtn = biasCard.locator('[data-action="unlock"]');
+
+    // Verify the unlock button has data-path attribute
+    await expect(unlockBtn).toHaveAttribute('data-path', 'models/bias.bin');
+  });
 });
