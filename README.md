@@ -119,6 +119,4 @@ cargo tauri build --release
 ```
 Output: `src-tauri/target/release/bundle/dmg/`
 
-## License
 
-MIT
