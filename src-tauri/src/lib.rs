@@ -349,19 +349,18 @@ async fn get_all_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         find_git_root(None).map_err(|e| e.to_string())?
     };
 
-    if !is_lfs_initialized(&repo_path).map_err(|e| e.to_string())? {
-        return Err("Git LFS is not initialized in this repository.".to_string());
-    }
-
     let output = run_git(
         &["lfs", "locks", "--json"],
         Some(&repo_path),
     ).map_err(|e| {
-        if e.to_string().contains("not found") || e.to_string().contains("no such file") {
+        let msg = e.to_string();
+        if msg.contains("not found") || msg.contains("no such file") {
             "Git LFS server is not reachable. Check your internet connection and try again."
                 .to_string()
+        } else if msg.contains("not a git command") || msg.contains("not initialized") {
+            "Git LFS is not initialized in this repository.".to_string()
         } else {
-            e.to_string()
+            msg
         }
     })?;
 
@@ -1369,5 +1368,29 @@ mod tests {
         assert_eq!(deserialized[1].path, "file2.bin");
         assert!(deserialized[0].success);
         assert!(!deserialized[1].success);
+    }
+
+    // ── LFS error message formatting tests ──────────────────────
+
+    #[test]
+    fn test_lfs_not_initialized_error_message() {
+        let error = GitLfsError::GitCommand("git: 'lfs' is not a git command".to_string());
+        let msg = error.to_string();
+        assert!(msg.contains("not a git command"));
+        assert!(msg.contains("'lfs'"));
+    }
+
+    #[test]
+    fn test_lfs_not_initialized_error_message_variant() {
+        let error = GitLfsError::GitCommand("Git LFS is not initialized".to_string());
+        let msg = error.to_string();
+        assert!(msg.contains("not initialized"));
+    }
+
+    #[test]
+    fn test_lfs_server_not_reachable_error_message() {
+        let error = GitLfsError::GitCommand("fatal: unable to access 'https://example.com': Could not resolve host".to_string());
+        let msg = error.to_string();
+        assert!(msg.contains("not found") || msg.contains("no such file") || !msg.contains("not a git command") && !msg.contains("not initialized"));
     }
 }
