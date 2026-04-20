@@ -57,7 +57,7 @@ test.describe('Confirmation Modal', () => {
     await page.locator('#unlock-all-btn').click();
 
     await expect(page.locator('#confirm-modal')).toBeVisible();
-    await expect(page.locator('#confirm-message')).toContainText('3 files');
+    await expect(page.locator('#confirm-message')).toContainText('4 files');
   });
 });
 

@@ -9,8 +9,10 @@ test.describe('Search Functionality', () => {
   });
 
   test('empty search shows all locks', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const cards = page.locator('.lock-card');
-    await expect(cards).toHaveCount(5);
+    await expect(cards).toHaveCount(8);
   });
 
   test('search filters by file path', async ({ page }) => {
@@ -24,26 +26,32 @@ test.describe('Search Functionality', () => {
   });
 
   test('search filters by owner name', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const input = page.locator('#search-input');
     await input.fill('Bob');
     await page.waitForSelector('.lock-card');
 
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(1);
+    await expect(visibleCards).toHaveCount(2);
     await expect(visibleCards.first()).toContainText('Bob Martinez');
   });
 
   test('search filters by owner email', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const input = page.locator('#search-input');
     await input.fill('carol@devteam');
     await page.waitForSelector('.lock-card');
 
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(1);
+    await expect(visibleCards).toHaveCount(2);
     await expect(visibleCards.first()).toContainText('Carol Wu');
   });
 
   test('search filters by lock ID prefix', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const input = page.locator('#search-input');
     await input.fill('sha256:d4');
     await page.waitForSelector('.lock-card');
@@ -74,6 +82,8 @@ test.describe('Search Functionality', () => {
   });
 
   test('search matches partial words', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const input = page.locator('#search-input');
     await input.fill('model_');
     await page.waitForSelector('.lock-card');
@@ -100,6 +110,8 @@ test.describe('Search Functionality', () => {
   });
 
   test('clear button resets search', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const input = page.locator('#search-input');
     const clearBtn = page.locator('#search-clear');
 
@@ -111,7 +123,7 @@ test.describe('Search Functionality', () => {
     await expect(clearBtn).toBeHidden();
 
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(5);
+    await expect(visibleCards).toHaveCount(8);
   });
 
   test('search across multiple tokens', async ({ page }) => {
@@ -132,12 +144,12 @@ test.describe('Search Functionality', () => {
 
     await input.fill('alice');
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(3);
+    await expect(visibleCards).toHaveCount(4);
 
     await tabMyLock.click();
     await page.waitForSelector('#locks-list');
 
     const myLockVisibleCards = page.locator('.lock-card:visible');
-    await expect(myLockVisibleCards).toHaveCount(3);
+    await expect(myLockVisibleCards).toHaveCount(4);
   });
 });

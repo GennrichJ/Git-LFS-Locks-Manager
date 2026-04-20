@@ -1,0 +1,80 @@
+import { test, expect } from '@playwright/test';
+import { MOCK_TAURI_SCRIPT } from './fixtures';
+
+test.describe('Unlock Flow', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(MOCK_TAURI_SCRIPT);
+    await page.goto('/');
+    await page.waitForSelector('#locks-list');
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
+  });
+
+  test('unlock button on owned file shows confirmation modal', async ({ page }) => {
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(page.locator('#confirm-title')).toContainText('Unlock File');
+  });
+
+  test('unlock button on others file shows confirmation then error', async ({ page }) => {
+    // Carol Wu owns inference_model.bin - find it by path
+    const card = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("inference_model.bin")') });
+    const unlockBtn = card.locator('[data-action="unlock"]');
+
+    await unlockBtn.click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(page.locator('#confirm-title')).toContainText('Unlock File');
+    
+    // Confirm and check that card remains (unlock failed)
+    await page.locator('#confirm-ok').click();
+    
+    // Card should still be visible (unlock didn't succeed)
+    await expect(card).toBeVisible();
+  });
+
+  test('unlock all my locks shows confirmation with count', async ({ page }) => {
+    await page.locator('#tab-my-lock').click();
+    await page.waitForSelector('#locks-list');
+
+    await page.locator('#unlock-all-btn').click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await expect(page.locator('#confirm-title')).toContainText('Unlock All');
+  });
+
+  test('cancel unlock does not remove the lock', async ({ page }) => {
+    const allCards = page.locator('.lock-card');
+    await expect(allCards).toHaveCount(8);
+
+    const unlockBtn = page.locator('.lock-card').first().locator('[data-action="unlock"]');
+    await unlockBtn.click();
+
+    await page.locator('#confirm-cancel').click();
+    await expect(page.locator('#confirm-modal')).toBeHidden();
+
+    // Cards should still be the same count
+    await expect(page.locator('.lock-card')).toHaveCount(8);
+  });
+
+  test('copy lock ID shows success toast', async ({ page }) => {
+    const copyBtn = page.locator('.lock-card').first().locator('[data-action="copy-id"]');
+    await copyBtn.click();
+
+    // Wait for toast to appear
+    const toasts = page.locator('.toast-success');
+    await expect(toasts.first()).toBeVisible();
+  });
+
+  test('owned lock card has green border class', async ({ page }) => {
+    // bias.bin is owned by Alice and is the 4th card after path sort
+    const biasCard = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("bias.bin")') });
+    await expect(biasCard).toHaveClass(/lock-owned/);
+  });
+
+  test('other lock card has gray border class', async ({ page }) => {
+    // validation_set.csv is owned by Bob
+    const bobCard = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("validation_set.csv")') });
+    await expect(bobCard).toHaveClass(/lock-other/);
+  });
+});

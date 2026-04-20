@@ -124,8 +124,9 @@ function makeLock(
 }
 
 /**
- * All locks - simulates 5 locks from various owners
- * Locks owned by current user: model_v1.bin, training_data.csv, checkpoints.tar
+ * All locks - simulates 8 locks from various owners
+ * Locks owned by current user: model_v1.bin, training_data.csv, checkpoints.tar, bias.bin
+ * Other owners: Bob Martinez, Carol Wu
  */
 export const MOCK_ALL_LOCKS: Lock[] = [
   makeLock(
@@ -156,6 +157,24 @@ export const MOCK_ALL_LOCKS: Lock[] = [
     'sha256:e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6',
     'src/models/inference_model.bin',
     Date.now() - 30 * 24 * 60 * 60 * 1000, // 30 days ago
+    { name: 'Carol Wu', email: 'carol@devteam.com' }
+  ),
+  makeLock(
+    'sha256:f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7',
+    'models/bias.bin',
+    Date.now() - 1 * 60 * 60 * 1000, // 1 hour ago
+    CURRENT_USER
+  ),
+  makeLock(
+    'sha256:a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8',
+    'data/test.csv',
+    Date.now() - 10 * 24 * 60 * 60 * 1000, // 10 days ago
+    { name: 'Bob Martinez', email: 'bob@devteam.com' }
+  ),
+  makeLock(
+    'sha256:b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9',
+    'src/assets/embedding.bin',
+    Date.now() - 60 * 24 * 60 * 60 * 1000, // 60 days ago
     { name: 'Carol Wu', email: 'carol@devteam.com' }
   ),
 ];
@@ -192,6 +211,7 @@ export const MOCK_MY_LOCKS: Lock[] = [
   MOCK_ALL_LOCKS[0],
   MOCK_ALL_LOCKS[1],
   MOCK_ALL_LOCKS[2],
+  MOCK_ALL_LOCKS[5],
 ];
 
 /**

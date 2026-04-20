@@ -21,10 +21,12 @@ test.describe('Folder Path Propagation', () => {
     await input.fill(newPath);
     await input.press('Enter');
 
-    // Wait for locks to load
+    // Wait for locks to load and switch to All Locks tab
     await page.waitForSelector('#locks-list:not(.hidden)');
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
 
-    // The second repo has exactly 2 locks, different from default repo's 5 locks
+    // The second repo has exactly 2 locks, different from default repo's 8 locks
     const lockCards = page.locator('.lock-card');
     await expect(lockCards).toHaveCount(2);
 

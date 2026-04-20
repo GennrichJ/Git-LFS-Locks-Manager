@@ -25,6 +25,10 @@ test.describe('Folder Picker - Functionality', () => {
     await expect(input).not.toBeVisible();
     await expect(page.locator('#repo-path')).toContainText('other-repo');
 
+    // Switch to All Locks tab to see all locks from the new repo
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
+
     const lockCards = page.locator('.lock-card');
     await expect(lockCards).toHaveCount(2);
   });

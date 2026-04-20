@@ -28,8 +28,8 @@ test.describe('Basic App Loading', () => {
     const myLockCount = page.locator('#tab-my-lock .tab-count');
     const allLockCount = page.locator('#tab-all-lock .tab-count');
     
-    await expect(myLockCount).toContainText('3');
-    await expect(allLockCount).toContainText('5');
+    await expect(myLockCount).toContainText('4');
+    await expect(allLockCount).toContainText('8');
   });
 
   test('unlock-all button is visible on My Locks tab', async ({ page }) => {
@@ -42,8 +42,10 @@ test.describe('Basic App Loading', () => {
   });
 
   test('lock cards render with correct structure', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const cards = page.locator('.lock-card');
-    await expect(cards).toHaveCount(5);
+    await expect(cards).toHaveCount(8);
 
     const firstCard = cards.first();
     await expect(firstCard.locator('.lock-path')).toBeVisible();
@@ -55,15 +57,21 @@ test.describe('Basic App Loading', () => {
   });
 
   test('lock cards show green border for owned locks', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const cards = page.locator('.lock-card');
-    await expect(cards.first()).toHaveClass(/lock-owned/);
+    // First card is data/test.csv (Bob's), find an Alice-owned card
+    const aliceCard = cards.filter({ has: page.locator('.lock-owner:has-text("Alice Chen")') });
+    await expect(aliceCard.first()).toHaveClass(/lock-owned/);
   });
 
   test('lock IDs are displayed truncated for long IDs', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const cardIds = page.locator('.lock-id');
-    await expect(cardIds).toHaveCount(5);
-    // First card after path sort is data/training_data.csv with id starting sha256:b2c3
-    await expect(cardIds.first()).toContainText('sha256:b2c3');
+    await expect(cardIds).toHaveCount(8);
+    // First card after path sort is data/test.csv with id starting sha256:a7b8
+    await expect(cardIds.first()).toContainText('sha256:a7b8');
   });
 
   test('refresh button is visible', async ({ page }) => {
@@ -85,10 +93,12 @@ test.describe('Basic App Loading', () => {
   });
 
   test('lock age shows relative time with correct color', async ({ page }) => {
+    await page.locator('#tab-all-lock').click();
+    await page.waitForSelector('#locks-list');
     const ages = page.locator('.lock-age');
-    await expect(ages).toHaveCount(5);
-    // After path sort: data/training (5d, yellow), data/validation (1d, green), models/checkpoint (14d, yellow), src/model (2h, green), src/inference (30d, yellow)
-    await expect(ages.nth(1)).toHaveClass(/age-green/);
+    await expect(ages).toHaveCount(8);
+    // After path sort: data/test(10d,yellow), data/training(5d,yellow), data/validation(1d,green), models/bias(1h,green), models/checkpoint(14d,yellow), src/embedding(60d,red), src/model(2h,green), src/inference(30d,yellow)
+    await expect(ages.nth(2)).toHaveClass(/age-green/);
     await expect(ages.nth(3)).toHaveClass(/age-green/);
   });
 });

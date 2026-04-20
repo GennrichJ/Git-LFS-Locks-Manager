@@ -87,6 +87,6 @@ test.describe('Responsive Layout', () => {
     await expect(page.locator('header h1')).toBeVisible();
     await expect(page.locator('#search-input')).toBeVisible();
     await expect(page.locator('.tab')).toHaveCount(2);
-    await expect(page.locator('.lock-card')).toHaveCount(5);
+    await expect(page.locator('.lock-card')).toHaveCount(4);
   });
 });
