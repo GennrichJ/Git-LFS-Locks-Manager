@@ -608,7 +608,7 @@ function enableAllUnlockButtons() {
 async function handleUnlock(id, path = '') {
     disableAllUnlockButtons();
     try {
-        if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? The lock will be released and the owner can edit it again.')) {
+        if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? Once unlocked, others will be able to edit it too.')) {
             return;
         }
 
@@ -631,7 +631,7 @@ async function handleUnlock(id, path = '') {
 async function handleUnlockAll() {
     disableAllUnlockButtons();
     try {
-        if (!await showConfirm('Unlock All Locks', `You are about to unlock all ${state.myLocks.length} files you own. The owners of those files will be able to edit them again.`)) {
+        if (!await showConfirm('Unlock All Locks', `You are about to unlock all ${state.myLocks.length} files you own. Once unlocked, others will be able to edit them too.`)) {
             return;
         }
 
