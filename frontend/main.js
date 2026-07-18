@@ -260,9 +260,9 @@ function getFilteredLocks() {
         } else if (field === 'owner') {
             cmp = a.owner.name.localeCompare(b.owner.name);
         } else if (field === 'newest') {
-            cmp = b.local_time - a.local_time;
+            cmp = b.locked_at.localeCompare(a.locked_at);
         } else if (field === 'oldest') {
-            cmp = a.local_time - b.local_time;
+            cmp = a.locked_at.localeCompare(b.locked_at);
         }
 
         return direction === 'desc' ? -cmp : cmp;
