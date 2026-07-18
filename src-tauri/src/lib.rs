@@ -1,3 +1,4 @@
+use log::{info, warn};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -502,6 +503,11 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         .collect())
 }
 
+/// Builds the argument list for `git lfs unlock --id <id>`.
+fn build_unlock_args(id: &str) -> Vec<&str> {
+    vec!["lfs", "unlock", "--id", id]
+}
+
 #[tauri::command]
 async fn unlock_file(id: String, repo_path: Option<String>, path: Option<String>) -> Result<UnlockResult, String> {
     let repo_path = if let Some(p) = repo_path {
@@ -510,20 +516,26 @@ async fn unlock_file(id: String, repo_path: Option<String>, path: Option<String>
         find_git_root(None).map_err(|e| e.to_string())?
     };
 
+    let cmd_args = build_unlock_args(&id);
+    info!("Unlocking lock {} with: {:?}", id, cmd_args);
     let output = run_git(
-        &["lfs", "locks", "--un", &id],
+        &cmd_args,
         Some(&repo_path),
     );
 
     match output {
-        Ok(_) => Ok(UnlockResult {
-            success: true,
-            message: format!("Successfully unlocked: {}", id.chars().take(12).collect::<String>()),
-            lock_id: id,
-            path: path.unwrap_or_default(),
-        }),
+        Ok(ref stdout) => {
+            info!("Lock {} unlocked successfully: {}", id, stdout.trim());
+            Ok(UnlockResult {
+                success: true,
+                message: format!("Successfully unlocked: {}", id.chars().take(12).collect::<String>()),
+                lock_id: id,
+                path: path.unwrap_or_default(),
+            })
+        }
         Err(e) => {
             let err_str = e.to_string();
+            warn!("Lock {} unlock failed: {}", id, err_str);
             let (success, message) = if err_str.contains("already") || err_str.contains("not found") {
                 (true, "Lock was already released.".to_string())
             } else if err_str.contains("permission") || err_str.contains("403") {
@@ -637,6 +649,7 @@ fn open_folder_dialog(window: tauri::Window) -> Option<String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_log::Builder::default().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -1450,5 +1463,30 @@ Endpoint=https://custom-lfs.example.com/info/lfs (auth=basic)
         let error = GitLfsError::GitCommand("fatal: unable to access 'https://example.com': Could not resolve host".to_string());
         let msg = error.to_string();
         assert!(msg.contains("not found") || msg.contains("no such file") || !msg.contains("not a git command") && !msg.contains("not initialized"));
+    }
+
+    // ── Unlock command argument tests ───────────────────────────
+
+    #[test]
+    fn test_build_unlock_args_uses_unlock_flag() {
+        let args = build_unlock_args("12345");
+        assert_eq!(args, vec!["lfs", "unlock", "--id", "12345"]);
+    }
+
+    #[test]
+    fn test_build_unlock_args_with_sha256_id() {
+        let args = build_unlock_args("sha256:abcdef123456");
+        assert_eq!(args, vec!["lfs", "unlock", "--id", "sha256:abcdef123456"]);
+        assert_eq!(args[2], "--id");
+    }
+
+    #[test]
+    fn test_build_unlock_args_does_not_use_locks_subcommand() {
+        let args = build_unlock_args("any-id");
+        assert_eq!(args[1], "unlock");
+        for arg in &args {
+            assert_ne!(*arg, "--un", "Must not use the truncated --un flag");
+            assert_ne!(*arg, "--unlock", "Must not use --unlock flag (belongs to `locks`, not `unlock`)");
+        }
     }
 }
