@@ -19,59 +19,58 @@ test.describe('Folder Picker', () => {
     await expect(input).not.toBeVisible();
   });
 
-  test('clicking folder button reveals the path input', async ({ page }) => {
+  test('clicking folder button opens dialog and uses selected path', async ({ page }) => {
     const input = page.locator('#repo-path-input');
     await expect(input).not.toBeVisible();
 
-    await page.locator('#open-folder-btn').click();
+    // Click the folder button - this triggers the dialog
+    page.locator('#open-folder-btn').click();
 
-    await expect(input).toBeVisible();
-  });
-
-  test('folder button click focuses the path input', async ({ page }) => {
-    await page.locator('#open-folder-btn').click();
-
-    const input = page.locator('#repo-path-input');
-    await expect(input).toBeFocused();
-  });
-
-  test('entering a path and pressing Enter loads repo info', async ({ page }) => {
-    await page.locator('#open-folder-btn').click();
-
-    const input = page.locator('#repo-path-input');
-    await expect(input).toBeVisible();
-
-    await input.fill('/home/user/projects/my-ml-model');
-    await input.press('Enter');
+    // Simulate the dialog resolving with a selected path
+    await page.waitForFunction(() => (window as any)._dialogResolve !== undefined);
+    await page.evaluate((path) => (window as any)._dialogResolve(path), '/home/user/projects/other-repo');
 
     // The status bar should show the repo path
     await expect(page.locator('#status-bar')).toBeVisible();
-    await expect(page.locator('#repo-path')).toContainText('my-ml-model');
+    await expect(page.locator('#repo-path')).toContainText('other-repo');
   });
 
-  test('repo path input is hidden again after Enter with valid path', async ({ page }) => {
-    await page.locator('#open-folder-btn').click();
-
+  test('dialog cancel (null) does not change state', async ({ page }) => {
     const input = page.locator('#repo-path-input');
-    await expect(input).toBeVisible();
+    await expect(input).not.toBeVisible();
 
-    await input.fill('/home/user/projects/my-ml-model');
-    await input.press('Enter');
+    page.locator('#open-folder-btn').click();
 
+    // Simulate the dialog being cancelled (null return)
+    await page.waitForFunction(() => (window as any)._dialogResolve !== undefined);
+    await page.evaluate(() => (window as any)._dialogResolve(null));
+
+    // Input should still be hidden, no error state
     await expect(input).not.toBeVisible();
   });
 
-  test('repo path input stays visible when Enter pressed on empty input', async ({ page }) => {
-    await page.locator('#open-folder-btn').click();
+  test('dialog error falls back to text input', async ({ page }) => {
+    // Override invoke to throw for open_folder_dialog
+    await page.addInitScript(() => {
+      const origInvoke = (window as any).__TAURI__.invoke;
+      const overriddenInvoke = async function(cmd: string, args?: any) {
+        if (cmd === 'open_folder_dialog') {
+          throw new Error('Dialog failed');
+        }
+        return origInvoke(cmd, args);
+      };
+      (window as any).__TAURI__.invoke = overriddenInvoke;
+      (window as any).__TAURI__.core.invoke = overriddenInvoke;
+    });
+    await page.goto('/');
+    await page.waitForSelector('#locks-list');
 
     const input = page.locator('#repo-path-input');
-    await expect(input).toBeVisible();
+    await expect(input).not.toBeVisible();
 
-    // Clear any pre-existing value from init, then press Enter
-    await input.fill('');
-    // Press Enter without typing anything
-    await input.press('Enter');
+    await page.locator('#open-folder-btn').click();
 
+    // Should fall back to showing the text input
     await expect(input).toBeVisible();
   });
 });

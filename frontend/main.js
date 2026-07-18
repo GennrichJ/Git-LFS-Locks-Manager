@@ -934,10 +934,14 @@ if (dom.openFolderBtn) {
             const tauri = await loadTauri();
             if (!tauri) return;
 
-            const selected = await tauri.dialog.open({
-                directory: true,
-                multiple: false,
-            });
+            console.log('[FolderPicker] Opening folder dialog');
+
+            let selected;
+
+            // Use our custom open_folder_dialog command
+            selected = await __TAURI_INVOKE__('open_folder_dialog');
+
+            console.log('[FolderPicker] Selected:', selected);
 
             if (selected && !selected.startsWith('null')) {
                 state.repoPath = selected;
@@ -948,7 +952,7 @@ if (dom.openFolderBtn) {
                 await refreshLocks();
             }
         } catch (err) {
-            console.error('Folder picker error:', err);
+            console.error('[FolderPicker] Error:', err);
             dom.repoPathInput.classList.add('visible');
             dom.repoPathInput.focus();
         }

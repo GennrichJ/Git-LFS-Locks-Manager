@@ -534,6 +534,17 @@ fn is_lfs_initialized(repo_path: &PathBuf) -> Result<bool, GitLfsError> {
     run_git(&["lfs", "env"], Some(repo_path)).map(|_| true)
 }
 
+#[tauri::command]
+fn open_folder_dialog(window: tauri::Window) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    window
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|fp| fp.into_path().ok())
+        .map(|p| p.to_string_lossy().to_string())
+}
+
 // ─── Entry point ───────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -548,6 +559,7 @@ pub fn run() {
             unlock_file,
             unlock_all_my,
             validate_lfs,
+            open_folder_dialog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the app");

@@ -300,6 +300,14 @@ function generateMockTauriScript(): string {
           lfs_server_reachable: true,
           error_message: null,
         };
+      case 'open_folder_dialog':
+        return new Promise(function(resolve) {
+          window._dialogResolve = resolve;
+        });
+      case 'dialog:open':
+        return new Promise(function(resolve) {
+          window._dialogResolve = resolve;
+        });
       default:
         throw new Error('Unknown command: ' + cmd);
     }
@@ -318,12 +326,25 @@ function generateMockTauriScript(): string {
 
   const convertFileSrcFn = `function convertFileSrc(url) { return url; }`;
 
+  const dialogOpenFn = `async function dialogOpen(options) {
+    return new Promise(function(resolve) {
+      window._dialogResolve = resolve;
+    });
+  }`;
+
   return `
 (function() {
   ${invokeFn};
   ${getCurrentWindowFn};
   ${convertFileSrcFn};
-  window.__TAURI__ = { invoke: invoke, getCurrentWindow: getCurrentWindow, convertFileSrc: convertFileSrc };
+  ${dialogOpenFn};
+  window.__TAURI__ = {
+    invoke: invoke,
+    getCurrentWindow: getCurrentWindow,
+    convertFileSrc: convertFileSrc,
+    core: { invoke: invoke, getCurrentWindow: getCurrentWindow },
+    dialog: { open: dialogOpen },
+  };
 })();
 `;
 }
