@@ -37,6 +37,9 @@ pub struct Lock {
     pub path: String,
     pub locked_at: String,
     pub owner: Owner,
+    pub age_text: String,
+    pub age_color: String,
+    pub age_days: i64,
     #[serde(skip)]
     pub local_time: DateTime<Utc>,
 }
@@ -199,6 +202,40 @@ fn parse_lfs_json(json_str: &str) -> Result<Vec<Lock>, GitLfsError> {
                 .map(|dt| dt.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
 
+            let now = Utc::now();
+            let duration = now.signed_duration_since(local_time);
+            let age_days = duration.num_days();
+
+            let age_text = if age_days < 1 {
+                let hours = duration.num_hours();
+                if hours < 1 {
+                    let mins = duration.num_minutes();
+                    if mins < 1 {
+                        "just now".to_string()
+                    } else {
+                        format!("{} minute{}", mins, if mins == 1 { "" } else { "s" })
+                    }
+                } else {
+                    format!("{} hour{}", hours, if hours == 1 { "" } else { "s" })
+                }
+            } else if age_days < 7 {
+                format!("{} day{}", age_days, if age_days == 1 { "" } else { "s" })
+            } else if age_days < 30 {
+                let weeks = age_days / 7;
+                format!("{} week{}", weeks, if weeks == 1 { "" } else { "s" })
+            } else {
+                let months = age_days / 30;
+                format!("{} month{}", months, if months == 1 { "" } else { "s" })
+            };
+
+            let age_color = if age_days <= 3 {
+                "age-green"
+            } else if age_days <= 7 {
+                "age-yellow"
+            } else {
+                "age-red"
+            };
+
             Ok(Lock {
                 id,
                 path,
@@ -207,6 +244,9 @@ fn parse_lfs_json(json_str: &str) -> Result<Vec<Lock>, GitLfsError> {
                     name: owner_name,
                     email: owner_email,
                 },
+                age_text,
+                age_color: age_color.to_string(),
+                age_days,
                 local_time,
             })
         })
@@ -619,6 +659,38 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn test_lock(id: &str, path: &str, local_time: DateTime<Utc>) -> Lock {
+        Lock {
+            id: id.to_string(),
+            path: path.to_string(),
+            locked_at: local_time.to_rfc3339(),
+            owner: Owner {
+                name: "Test".to_string(),
+                email: "test@test.com".to_string(),
+            },
+            age_text: String::new(),
+            age_color: String::new(),
+            age_days: 0,
+            local_time,
+        }
+    }
+
+    fn test_lock_with_owner(id: &str, path: &str, name: &str, email: &str, local_time: DateTime<Utc>) -> Lock {
+        Lock {
+            id: id.to_string(),
+            path: path.to_string(),
+            locked_at: local_time.to_rfc3339(),
+            owner: Owner {
+                name: name.to_string(),
+                email: email.to_string(),
+            },
+            age_text: String::new(),
+            age_color: String::new(),
+            age_days: 0,
+            local_time,
+        }
+    }
+
     // ── Lock parsing tests ──────────────────────────────────────
 
     #[test]
@@ -698,6 +770,69 @@ mod tests {
         assert_eq!(locks[0].owner.email, "");
     }
 
+    #[test]
+    fn test_parse_lfs_json_age_fields_populated() {
+        // Use a known locked_at time ~3 days ago so age values are deterministic
+        let locked_at = (Utc::now() - chrono::Duration::days(3)).to_rfc3339();
+        let json = json!([
+            {
+                "id": "sha256:abc123",
+                "path": "assets/model.bin",
+                "locked_at": locked_at,
+                "owner": { "name": "Alice", "email": "alice@example.com" }
+            }
+        ]);
+
+        let locks = parse_lfs_json(&json.to_string()).unwrap();
+        let lock = &locks[0];
+
+        // age_text must not be empty (was "undefined" before the fix)
+        assert!(!lock.age_text.is_empty(), "age_text should not be empty");
+        assert_eq!(lock.age_text, "3 days");
+
+        // age_color must be one of the expected CSS class names
+        assert!(
+            lock.age_color == "age-green" || lock.age_color == "age-yellow" || lock.age_color == "age-red",
+            "age_color should be a valid CSS class, got: {}",
+            lock.age_color
+        );
+
+        // age_days should be ~3
+        assert_eq!(lock.age_days, 3, "age_days should be 3");
+    }
+
+    #[test]
+    fn test_lock_age_fields_serialize_to_json() {
+        // Verify the age fields survive JSON serialization (what the frontend receives)
+        // Use parse_lfs_json so age fields are computed (test_lock uses placeholders)
+        let locked_at = (Utc::now() - chrono::Duration::days(5)).to_rfc3339();
+        let json = json!([
+            {
+                "id": "sha256:test",
+                "path": "file.bin",
+                "locked_at": locked_at,
+                "owner": { "name": "Test", "email": "test@test.com" }
+            }
+        ]);
+        let locks = parse_lfs_json(&json.to_string()).unwrap();
+        let lock = &locks[0];
+
+        let json_str = serde_json::to_string(&lock).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json_str).unwrap();
+
+        // age_text, age_color, age_days must all be present in serialized JSON
+        assert!(value.get("age_text").is_some(), "age_text missing from JSON");
+        assert!(value.get("age_color").is_some(), "age_color missing from JSON");
+        assert!(value.get("age_days").is_some(), "age_days missing from JSON");
+
+        // age_text and age_color must not be empty strings
+        assert!(!value["age_text"].as_str().unwrap().is_empty(), "age_text is empty string in JSON");
+        assert!(!value["age_color"].as_str().unwrap().is_empty(), "age_color is empty string in JSON");
+
+        // age_days must be a number
+        assert!(value["age_days"].is_number(), "age_days is not a number in JSON");
+    }
+
     // ── Remote platform detection tests ─────────────────────────
 
     #[test]
@@ -764,32 +899,14 @@ mod tests {
 
     #[test]
     fn test_age_text_just_now() {
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: Utc::now(),
-        };
+        let lock = test_lock("test", "file.bin", Utc::now());
         assert!(lock.age_text().contains("minute") || lock.age_text().contains("just now"));
     }
 
     #[test]
     fn test_age_text_hours() {
         let dt = Utc::now() - chrono::Duration::hours(5);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "5 hours");
         assert_eq!(lock.age_color(), "age-green");
     }
@@ -797,16 +914,7 @@ mod tests {
     #[test]
     fn test_age_text_single_day() {
         let dt = Utc::now() - chrono::Duration::days(1);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "1 day");
         assert_eq!(lock.age_color(), "age-green");
     }
@@ -814,16 +922,7 @@ mod tests {
     #[test]
     fn test_age_text_multiple_days() {
         let dt = Utc::now() - chrono::Duration::days(5);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "5 days");
         assert_eq!(lock.age_color(), "age-yellow");
     }
@@ -831,16 +930,7 @@ mod tests {
     #[test]
     fn test_age_text_weeks() {
         let dt = Utc::now() - chrono::Duration::days(14);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "2 weeks");
         assert_eq!(lock.age_color(), "age-red");
     }
@@ -848,48 +938,21 @@ mod tests {
     #[test]
     fn test_age_text_seven_days() {
         let dt = Utc::now() - chrono::Duration::days(7);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_color(), "age-yellow");
     }
 
     #[test]
     fn test_age_text_eight_days() {
         let dt = Utc::now() - chrono::Duration::days(8);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_color(), "age-red");
     }
 
     #[test]
     fn test_age_text_months() {
         let dt = Utc::now() - chrono::Duration::days(60);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "2 months");
         assert_eq!(lock.age_color(), "age-red");
     }
@@ -897,29 +960,11 @@ mod tests {
     #[test]
     fn test_age_text_pluralization() {
         let dt = Utc::now() - chrono::Duration::days(1);
-        let lock = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt,
-        };
+        let lock = test_lock("test", "file.bin", dt);
         assert_eq!(lock.age_text(), "1 day"); // singular
 
         let dt2 = Utc::now() - chrono::Duration::days(2);
-        let lock2 = Lock {
-            id: "test".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: dt2.to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: dt2,
-        };
+        let lock2 = test_lock("test", "file.bin", dt2);
         assert_eq!(lock2.age_text(), "2 days"); // plural
     }
 
@@ -927,16 +972,7 @@ mod tests {
 
     #[test]
     fn test_fuzzy_score_exact_match_higher() {
-        let locked = Lock {
-            id: "sha256:abc123".to_string(),
-            path: "src/models/weights.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Alice Smith".to_string(),
-                email: "alice@test.com".to_string(),
-            },
-            local_time: Utc::now(),
-        };
+        let locked = test_lock_with_owner("sha256:abc123", "src/models/weights.bin", "Alice Smith", "alice@test.com", Utc::now());
 
         let score_exact = fuzzy_search_score("weights.bin", &locked);
         let score_partial = fuzzy_search_score("mod", &locked);
@@ -945,16 +981,7 @@ mod tests {
 
     #[test]
     fn test_fuzzy_score_owner_match() {
-        let locked = Lock {
-            id: "sha256:abc123".to_string(),
-            path: "src/models/weights.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Alice Smith".to_string(),
-                email: "alice@test.com".to_string(),
-            },
-            local_time: Utc::now(),
-        };
+        let locked = test_lock_with_owner("sha256:abc123", "src/models/weights.bin", "Alice Smith", "alice@test.com", Utc::now());
 
         let score_name = fuzzy_search_score("Alice", &locked);
         let score_email = fuzzy_search_score("alice@test", &locked);
@@ -967,16 +994,7 @@ mod tests {
 
     #[test]
     fn test_fuzzy_score_id_match() {
-        let locked = Lock {
-            id: "sha256:abcdef123456".to_string(),
-            path: "file.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Test".to_string(),
-                email: "test@test.com".to_string(),
-            },
-            local_time: Utc::now(),
-        };
+        let locked = test_lock("sha256:abcdef123456", "file.bin", Utc::now());
 
         let score_partial = fuzzy_search_score("abcdef", &locked);
         assert!(score_partial > 0.0);
@@ -984,16 +1002,7 @@ mod tests {
 
     #[test]
     fn test_fuzzy_score_prefix_match() {
-        let locked = Lock {
-            id: "sha256:abc".to_string(),
-            path: "data/train.csv".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Bob".to_string(),
-                email: "bob@test.com".to_string(),
-            },
-            local_time: Utc::now(),
-        };
+        let locked = test_lock_with_owner("sha256:abc", "data/train.csv", "Bob", "bob@test.com", Utc::now());
 
         let score_prefix = fuzzy_search_score("data/t", &locked);
         let score_no_match = fuzzy_search_score("zzzzz", &locked);
@@ -1099,26 +1108,8 @@ mod tests {
     #[test]
     fn test_filter_by_email_match() {
         let locks = vec![
-            Lock {
-                id: "1".to_string(),
-                path: "a.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Alice".to_string(),
-                    email: "alice@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
-            Lock {
-                id: "2".to_string(),
-                path: "b.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Bob".to_string(),
-                    email: "bob@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
+            test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now()),
+            test_lock_with_owner("2", "b.bin", "Bob", "bob@example.com", Utc::now()),
         ];
 
         let result = locks_filtered_by_owner(
@@ -1133,26 +1124,8 @@ mod tests {
     #[test]
     fn test_filter_by_name_match() {
         let locks = vec![
-            Lock {
-                id: "1".to_string(),
-                path: "a.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Alice".to_string(),
-                    email: "alice@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
-            Lock {
-                id: "2".to_string(),
-                path: "b.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Bob".to_string(),
-                    email: "bobby@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
+            test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now()),
+            test_lock_with_owner("2", "b.bin", "Bob", "bobby@example.com", Utc::now()),
         ];
 
         let result = locks_filtered_by_owner(
@@ -1166,26 +1139,8 @@ mod tests {
     #[test]
     fn test_filter_by_name_only() {
         let locks = vec![
-            Lock {
-                id: "1".to_string(),
-                path: "a.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Alice".to_string(),
-                    email: "alice@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
-            Lock {
-                id: "2".to_string(),
-                path: "b.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Bob".to_string(),
-                    email: "bobby@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
+            test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now()),
+            test_lock_with_owner("2", "b.bin", "Bob", "bobby@example.com", Utc::now()),
         ];
 
         // Only name provided, should match by name only
@@ -1201,16 +1156,7 @@ mod tests {
     #[test]
     fn test_filter_name_does_not_match_email() {
         // This was the bug: comparing name to email would match incorrectly
-        let locks = vec![Lock {
-            id: "1".to_string(),
-            path: "a.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Alice".to_string(),
-                email: "alice@example.com".to_string(),
-            },
-            local_time: Utc::now(),
-        }];
+        let locks = vec![test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now())];
 
         // User with name "Alice" but different email should still match by name
         let result = locks_filtered_by_owner(
@@ -1234,26 +1180,8 @@ mod tests {
     #[test]
     fn test_filter_no_match() {
         let locks = vec![
-            Lock {
-                id: "1".to_string(),
-                path: "a.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Alice".to_string(),
-                    email: "alice@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
-            Lock {
-                id: "2".to_string(),
-                path: "b.bin".to_string(),
-                locked_at: Utc::now().to_rfc3339(),
-                owner: Owner {
-                    name: "Bob".to_string(),
-                    email: "bob@example.com".to_string(),
-                },
-                local_time: Utc::now(),
-            },
+            test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now()),
+            test_lock_with_owner("2", "b.bin", "Bob", "bob@example.com", Utc::now()),
         ];
 
         let result = locks_filtered_by_owner(
@@ -1266,16 +1194,7 @@ mod tests {
 
     #[test]
     fn test_filter_case_insensitive() {
-        let locks = vec![Lock {
-            id: "1".to_string(),
-            path: "a.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Alice".to_string(),
-                email: "Alice@Example.COM".to_string(),
-            },
-            local_time: Utc::now(),
-        }];
+        let locks = vec![test_lock_with_owner("1", "a.bin", "Alice", "Alice@Example.COM", Utc::now())];
 
         let result = locks_filtered_by_owner(
             locks,
@@ -1288,16 +1207,7 @@ mod tests {
 
     #[test]
     fn test_filter_no_user_creds_returns_empty() {
-        let locks = vec![Lock {
-            id: "1".to_string(),
-            path: "a.bin".to_string(),
-            locked_at: Utc::now().to_rfc3339(),
-            owner: Owner {
-                name: "Alice".to_string(),
-                email: "alice@example.com".to_string(),
-            },
-            local_time: Utc::now(),
-        }];
+        let locks = vec![test_lock_with_owner("1", "a.bin", "Alice", "alice@example.com", Utc::now())];
 
         let result = locks_filtered_by_owner(locks, None, None);
         assert_eq!(result.len(), 0);
