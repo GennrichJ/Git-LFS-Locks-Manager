@@ -10,8 +10,10 @@ async function loadTauri() {
         // Tauri 2: invoke is at __TAURI__.core.invoke
         // Tauri 1: invoke is at __TAURI__.invoke
         __TAURI_INVOKE__ = __TAURI__.core?.invoke || __TAURI__.invoke;
+        console.log('[Tauri] Loaded, invoke available:', !!__TAURI_INVOKE__);
         return __TAURI__;
     }
+    console.warn('[Tauri] window.__TAURI__ not available');
     return null;
 }
 
@@ -19,6 +21,7 @@ function tauriInvoke(cmd, args = {}) {
     if (state.repoPath) {
         args.repoPath = state.repoPath;
     }
+    console.log(`[Invoke] ${cmd}`, args);
     return __TAURI_INVOKE__(cmd, args);
 }
 
@@ -924,11 +927,31 @@ window.addEventListener('focus', () => {
     }
 });
 
-// Open folder button - show the path input
+// Open folder button - open native folder picker
 if (dom.openFolderBtn) {
-    dom.openFolderBtn.addEventListener('click', () => {
-        dom.repoPathInput.classList.add('visible');
-        dom.repoPathInput.focus();
+    dom.openFolderBtn.addEventListener('click', async () => {
+        try {
+            const tauri = await loadTauri();
+            if (!tauri) return;
+
+            const selected = await tauri.dialog.open({
+                directory: true,
+                multiple: false,
+            });
+
+            if (selected && !selected.startsWith('null')) {
+                state.repoPath = selected;
+                dom.repoPathInput.value = selected;
+                dom.repoPathInput.classList.remove('visible');
+                dom.statusBar.classList.add('hidden');
+                await loadGitInfo(true);
+                await refreshLocks();
+            }
+        } catch (err) {
+            console.error('Folder picker error:', err);
+            dom.repoPathInput.classList.add('visible');
+            dom.repoPathInput.focus();
+        }
     });
 }
 
@@ -951,20 +974,24 @@ if (dom.repoPathInput) {
 // ─── Initialization ────────────────────────────────────────────────
 
 async function init() {
+    console.log('[Init] starting');
     initTheme();
     switchTab(state.activeTab);
 
     const tauri = await loadTauri();
     if (!tauri) {
+        console.error('[Init] Tauri not available, showing error page');
         document.body.innerHTML = '<div style="padding:40px;text-align:center;"><h2>Failed to initialize</h2><p>This app requires the Tauri runtime.</p></div>';
         return;
     }
 
+    console.log('[Init] Tauri loaded, fetching git info');
     await loadGitInfo();
     await refreshLocks(false);
 
     // Update time display periodically
     setInterval(updateRefreshTime, 60000);
+    console.log('[Init] complete');
 }
 
 init();
