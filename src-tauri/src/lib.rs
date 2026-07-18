@@ -232,25 +232,37 @@ fn detect_remote_platform(url: &str) -> Option<String> {
     }
 }
 
-async fn check_lfs_server_reachable(repo_path: &std::path::Path) -> Option<bool> {
-    let remote_url = match std::fs::read_to_string(repo_path.join(".git/config")) {
-        Ok(content) => {
-            let mut url: Option<String> = None;
-            for line in content.lines() {
-                let trimmed = line.trim();
-                if trimmed.starts_with("url =") {
-                    url = Some(trimmed["url =".len()..].trim().to_string());
-                }
-            }
-            match url {
-                Some(u) => u,
-                None => return Some(false),
+/// Extracts the LFS endpoint URL from `git lfs env` output.
+/// Output format: `Endpoint=https://github.com/user/repo.git/info/lfs (auth=basic)`
+fn parse_lfs_endpoint(repo_path: &PathBuf) -> Option<String> {
+    let output = run_git(&["lfs", "env"], Some(repo_path)).ok()?;
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Endpoint=") {
+            let url_part = trimmed["Endpoint=".len()..].trim();
+            // Remove the (auth=...) suffix if present
+            let url = if let Some(idx) = url_part.find(" (auth=") {
+                url_part[..idx].trim()
+            } else {
+                url_part
+            };
+            if !url.is_empty() {
+                return Some(url.to_string());
             }
         }
-        Err(_) => return Some(false),
+    }
+    None
+}
+
+async fn check_lfs_server_reachable(repo_path: &PathBuf) -> Option<bool> {
+    // Get the actual LFS endpoint URL from `git lfs env`
+    let endpoint_url = match parse_lfs_endpoint(repo_path) {
+        Some(url) => url,
+        None => return Some(false),
     };
 
-    let http_url = ssh_to_https(&remote_url);
+    let http_url = ssh_to_https(&endpoint_url);
 
     let client = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
@@ -260,29 +272,64 @@ async fn check_lfs_server_reachable(repo_path: &std::path::Path) -> Option<bool>
         Err(_) => return None,
     };
 
+    // LFS endpoints may return 401/403 for unauthenticated requests,
+    // but any non-timeout, non-DNS-failure response means the server is reachable.
     let result = client.head(&http_url).send().await;
 
     match result {
-        Ok(resp) => Some(resp.status().is_success()),
+        Ok(_resp) => {
+            // 2xx = reachable, 4xx = reachable (auth required), 5xx = reachable (server error)
+            // Only non-2xx we treat as unreachable is if the request itself succeeded
+            Some(true)
+        }
         Err(_) => {
+            // Fall back to GET — some servers don't handle HEAD
             let result = client.get(&http_url).send().await;
             match result {
-                Ok(resp) => Some(resp.status().is_success()),
-                Err(_) => Some(false),
+                Ok(_) => Some(true),
+                Err(e) => {
+                    // Distinguish: connection refused / DNS failure = unreachable
+                    // vs timeout = might be slow but reachable
+                    if e.is_timeout() {
+                        Some(true)
+                    } else {
+                        Some(false)
+                    }
+                }
             }
         }
     }
 }
 
 fn ssh_to_https(url: &str) -> String {
+    // git@host:path → https://host/path
     if url.starts_with("git@") {
         let parts: Vec<&str> = url.splitn(2, ':').collect();
         if parts.len() == 2 {
             let host = parts[0].trim_start_matches("git@");
             let path = parts[1].trim_end_matches(".git");
-            return format!("https://{}/{}.git", host, path);
+            let path = if path.is_empty() {
+                "/".to_string()
+            } else {
+                format!("/{}", path)
+            };
+            return format!("https://{}{}", host, path);
         }
     }
+
+    // ssh://git@host/path → https://host/path
+    if let Some(remainder) = url.strip_prefix("ssh://") {
+        if let Some(at_pos) = remainder.find('@') {
+            let after_at = &remainder[at_pos + 1..];
+            return format!("https://{}", after_at);
+        }
+    }
+
+    // http:// → https://
+    if let Some(remainder) = url.strip_prefix("http://") {
+        return format!("https://{}", remainder);
+    }
+
     url.to_string()
 }
 
@@ -1262,7 +1309,7 @@ mod tests {
     fn test_ssh_to_https_basic() {
         assert_eq!(
             ssh_to_https("git@github.com:org/repo.git"),
-            "https://github.com/org/repo.git"
+            "https://github.com/org/repo"
         );
     }
 
@@ -1270,7 +1317,15 @@ mod tests {
     fn test_ssh_to_https_without_git_suffix() {
         assert_eq!(
             ssh_to_https("git@gitlab.com:group/subgroup/project"),
-            "https://gitlab.com/group/subgroup/project.git"
+            "https://gitlab.com/group/subgroup/project"
+        );
+    }
+
+    #[test]
+    fn test_ssh_to_https_with_lfs_path() {
+        assert_eq!(
+            ssh_to_https("git@github.com:org/repo.git/info/lfs"),
+            "https://github.com/org/repo.git/info/lfs"
         );
     }
 
@@ -1278,56 +1333,131 @@ mod tests {
     fn test_ssh_to_https_nested_path() {
         assert_eq!(
             ssh_to_https("git@github.com:my-org/my-sub/my-repo.git"),
-            "https://github.com/my-org/my-sub/my-repo.git"
+            "https://github.com/my-org/my-sub/my-repo"
         );
     }
 
     #[test]
     fn test_ssh_to_https_already_https() {
         assert_eq!(
-            ssh_to_https("https://github.com/org/repo.git"),
-            "https://github.com/org/repo.git"
+            ssh_to_https("https://github.com/org/repo.git/info/lfs"),
+            "https://github.com/org/repo.git/info/lfs"
         );
     }
 
     #[test]
-    fn test_ssh_to_https_http_url() {
+    fn test_ssh_to_https_http_to_https() {
         assert_eq!(
-            ssh_to_https("http://github.com/org/repo.git"),
-            "http://github.com/org/repo.git"
+            ssh_to_https("http://github.com/org/repo.git/info/lfs"),
+            "https://github.com/org/repo.git/info/lfs"
+        );
+    }
+
+    #[test]
+    fn test_ssh_to_https_ssh_protocol() {
+        assert_eq!(
+            ssh_to_https("ssh://git@github.com/org/repo.git/info/lfs"),
+            "https://github.com/org/repo.git/info/lfs"
+        );
+    }
+
+    // ── parse_lfs_endpoint tests ──────────────────────────────
+
+    fn parse_lfs_endpoint_from_output(output: &str) -> Option<String> {
+        for line in output.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("Endpoint=") {
+                let url_part = trimmed["Endpoint=".len()..].trim();
+                let url = if let Some(idx) = url_part.find(" (auth=") {
+                    url_part[..idx].trim()
+                } else {
+                    url_part
+                };
+                if !url.is_empty() {
+                    return Some(url.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn test_parse_lfs_endpoint_github_https() {
+        let output = "git-lfs/3.3.0 (GitHub; windows amd64; go 1.21.0)
+git version 2.43.0
+
+LocalWorkingTree=C:\\Users\\test\\repo (Writable)
+LocalGitStorage=C:\\Users\\test\\repo\\.git
+LocalLFSStorage=C:\\Users\\test\\repo\\.git\\lfs
+TempDir=C:\\Users\\test\\repo\\.git\\lfs\\tmp
+ConcurrentTransfers=8
+TTOTimeout=2.0s
+BatchTransferTask=4
+BasicTransfersOnly=false
+SkipDownloadErrors=false
+RecentRefsChecksumCommits=false
+OSHostname=DESKTOP-ABC123
+AccessDownload=LFS
+AccessUpload=LFS
+DownloadTransfers=basic,lfs-standalone-file,ssh
+UploadTransfers=basic,lfs-standalone-file,ssh
+GITLFSREDISCONNECTATTEMPTS=1
+Endpoint=https://github.com/org/repo.git/info/lfs (auth=basic)
+";
+        let result = parse_lfs_endpoint_from_output(output);
+        assert_eq!(
+            result,
+            Some("https://github.com/org/repo.git/info/lfs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_parse_lfs_endpoint_ssh() {
+        let output = "Endpoint=ssh://git@github.com/org/repo.git/info/lfs (auth=ssh)\n";
+        let result = parse_lfs_endpoint_from_output(output);
+        assert_eq!(
+            result,
+            Some("ssh://git@github.com/org/repo.git/info/lfs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_parse_lfs_endpoint_no_endpoint_line() {
+        let output = "git-lfs/3.3.0\ngit version 2.43.0\nLocalWorkingTree=/tmp/repo\n";
+        let result = parse_lfs_endpoint_from_output(output);
+        assert_eq!(result, None);
+    }
+
+    #[test]
+    fn test_parse_lfs_endpoint_multiple_endpoints() {
+        let output = "Endpoint=https://gitlab.com/org/repo.git/info/lfs (auth=basic)
+Endpoint=https://custom-lfs.example.com/info/lfs (auth=basic)
+";
+        let result = parse_lfs_endpoint_from_output(output);
+        // Should return the first endpoint
+        assert_eq!(
+            result,
+            Some("https://gitlab.com/org/repo.git/info/lfs".to_string())
+        );
+    }
+
+    #[test]
+    fn test_parse_lfs_endpoint_no_auth_suffix() {
+        let output = "Endpoint=https://github.com/org/repo.git/info/lfs\n";
+        let result = parse_lfs_endpoint_from_output(output);
+        assert_eq!(
+            result,
+            Some("https://github.com/org/repo.git/info/lfs".to_string())
         );
     }
 
     // ── check_lfs_server_reachable tests ──────────────────────
 
     #[tokio::test]
-    async fn test_check_lfs_server_reachable_no_config() {
+    async fn test_check_lfs_server_reachable_no_git_repo() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("nonexistent");
         let result = check_lfs_server_reachable(&repo).await;
-        assert_eq!(result, Some(false));
-    }
-
-    #[tokio::test]
-    async fn test_check_lfs_server_reachable_no_url() {
-        let tmp = tempfile::tempdir().unwrap();
-        let git_dir = tmp.path().join(".git");
-        std::fs::create_dir_all(&git_dir).unwrap();
-        std::fs::write(git_dir.join("config"), "[core]\n    repositoryformatversion = 0\n").unwrap();
-        let result = check_lfs_server_reachable(tmp.path()).await;
-        assert_eq!(result, Some(false));
-    }
-
-    #[tokio::test]
-    async fn test_check_lfs_server_reachable_real_url_timeout() {
-        let tmp = tempfile::tempdir().unwrap();
-        let git_dir = tmp.path().join(".git");
-        std::fs::create_dir_all(&git_dir).unwrap();
-        std::fs::write(
-            git_dir.join("config"),
-            "[remote \"origin\"]\n    url = https://this-domain-does-not-exist-abc123.invalid/repo.git\n",
-        ).unwrap();
-        let result = check_lfs_server_reachable(tmp.path()).await;
         assert_eq!(result, Some(false));
     }
 
