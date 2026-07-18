@@ -4,6 +4,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use thiserror::Error;
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 #[derive(Error, Debug)]
 pub enum GitLfsError {
     #[error("Git command failed: {0}")]
@@ -126,6 +129,8 @@ fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> 
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
     let output = cmd.output().map_err(|e| {
         GitLfsError::GitCommand(format!("Failed to execute git: {}", e))
