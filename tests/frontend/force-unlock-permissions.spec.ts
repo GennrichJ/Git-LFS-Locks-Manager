@@ -84,4 +84,28 @@ test.describe('Force Unlock Permissions', () => {
     await page.locator('#search-clear').click();
     await expect(page.locator('.lock-card')).toHaveCount(6);
   });
+
+  test('bulk unlock blocks the UI, reports progress, and suppresses refreshes', async ({ page }) => {
+    await page.addInitScript(`${MOCK_TAURI_SCRIPT}\nwindow._unlockDelayMs = 150;`);
+    await page.goto('/');
+    await page.locator('#tab-all-lock').click();
+    await page.locator('#search-input').fill('Bob');
+
+    const callsBefore = await page.evaluate(() => (window as any)._getAllLocksCalls);
+    await page.locator('#unlock-all-visible-btn').click();
+    await page.locator('#confirm-ok').click();
+
+    await expect(page.locator('#unlock-progress-modal')).toBeVisible();
+    await expect(page.locator('#unlock-progress-status')).toContainText('Unlocking 1 of 2');
+    await expect(page.locator('#unlock-progress-path')).not.toBeEmpty();
+    await expect(page.locator('#refresh-btn')).toBeDisabled();
+    expect(await page.locator('main').evaluate((element: any) => element.inert)).toBe(true);
+
+    await page.evaluate(() => refreshLocks());
+    expect(await page.evaluate(() => (window as any)._getAllLocksCalls)).toBe(callsBefore);
+
+    await expect(page.locator('#unlock-progress-modal')).toBeHidden();
+    await expect(page.locator('#refresh-btn')).toBeEnabled();
+    expect(await page.locator('main').evaluate((element: any) => element.inert)).toBe(false);
+  });
 });

@@ -9,6 +9,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - **Fuzzy search** — Quickly find files by path, owner name, owner email, or lock ID
 - **Permission-aware unlocks** — Release your own locks, or force unlock any lock when you have repository write permission
 - **Filtered bulk unlocks** — Force-unlock every lock currently visible in the All Locks view
+- **Unlock progress** — Blocking progress feedback prevents refreshes and other UI changes until unlock operations finish
 - **Lock age indicators** — Visual cues for how long files have been locked (green/yellow/red)
 - **Dark & light themes** — Toggle between themes, preference is saved automatically
 - **Copy lock IDs** — One-click copy for sharing lock IDs

@@ -266,6 +266,7 @@ function generateMockTauriScript(): string {
         }
         return ${JSON.stringify(MOCK_GIT_INFO).replace(/<\/script>/gi, '<\\/script>')};
       case 'get_all_locks':
+        window._getAllLocksCalls = (window._getAllLocksCalls || 0) + 1;
         if (repoPath === '/nonexistent/path/that/does/not/exist') {
           throw new Error('not found: /nonexistent/path/that/does/not/exist');
         }
@@ -288,6 +289,9 @@ function generateMockTauriScript(): string {
         window._lastUnlockForce = force;
         var unlockCalls = window._unlockCalls || (window._unlockCalls = []);
         unlockCalls.push({ id, path, force });
+        if (window._unlockDelayMs) {
+          await new Promise(function(resolve) { setTimeout(resolve, window._unlockDelayMs); });
+        }
         if (id.startsWith('sha256:d4')) {
           if (!force) {
             return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };

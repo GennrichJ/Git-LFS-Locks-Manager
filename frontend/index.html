@@ -207,6 +207,28 @@
             </div>
         </div>
 
+        <!-- Unlock Progress Modal -->
+        <div id="unlock-progress-modal" class="modal-overlay progress-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="unlock-progress-title">
+            <div class="modal progress-modal">
+                <div class="modal-header">
+                    <h3 id="unlock-progress-title">Unlocking Files</h3>
+                </div>
+                <div class="modal-body">
+                    <p id="unlock-progress-status" class="progress-status">Preparing unlock operation...</p>
+                    <progress id="unlock-progress-bar" class="unlock-progress-bar" value="0" max="1"></progress>
+                    <p id="unlock-progress-path" class="progress-path"></p>
+                    <div class="progress-summary" aria-live="polite">
+                        <span id="unlock-progress-completed">0 of 0 completed</span>
+                        <span>
+                            <span id="unlock-progress-success">0 succeeded</span>
+                            <span aria-hidden="true"> · </span>
+                            <span id="unlock-progress-failed">0 failed</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Help Modal -->
         <div id="help-modal" class="modal-overlay hidden">
             <div class="modal modal-lg">

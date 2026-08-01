@@ -37,6 +37,7 @@ const state = {
     gitInfo: null,
     isDark: true,
     repoPath: null,
+    operationInProgress: false,
 };
 
 // ─── DOM Elements ──────────────────────────────────────────────────
@@ -80,6 +81,15 @@ const dom = {
     confirmOk: document.getElementById('confirm-ok'),
     confirmCancel: document.getElementById('confirm-cancel'),
     modalClose: document.getElementById('modal-close'),
+    app: document.getElementById('app'),
+    unlockProgressModal: document.getElementById('unlock-progress-modal'),
+    unlockProgressTitle: document.getElementById('unlock-progress-title'),
+    unlockProgressStatus: document.getElementById('unlock-progress-status'),
+    unlockProgressBar: document.getElementById('unlock-progress-bar'),
+    unlockProgressPath: document.getElementById('unlock-progress-path'),
+    unlockProgressCompleted: document.getElementById('unlock-progress-completed'),
+    unlockProgressSuccess: document.getElementById('unlock-progress-success'),
+    unlockProgressFailed: document.getElementById('unlock-progress-failed'),
     helpModal: document.getElementById('help-modal'),
     helpClose: document.getElementById('help-close'),
     helpBtn: document.getElementById('help-btn'),
@@ -633,6 +643,131 @@ function enableAllUnlockButtons() {
     if (removeStaleBtn) removeStaleBtn.disabled = false;
 }
 
+function setAppInteractionDisabled(disabled) {
+    for (const child of dom.app.children) {
+        if (child !== dom.unlockProgressModal) {
+            child.inert = disabled;
+        }
+    }
+    dom.app.setAttribute('aria-busy', disabled ? 'true' : 'false');
+    dom.refreshBtn.disabled = disabled;
+    document.body.classList.toggle('operation-in-progress', disabled);
+}
+
+function beginUnlockProgress(title, total) {
+    state.operationInProgress = true;
+    setAppInteractionDisabled(true);
+    dom.unlockProgressTitle.textContent = title;
+    dom.unlockProgressBar.max = Math.max(total, 1);
+    dom.unlockProgressBar.value = 0;
+    dom.unlockProgressStatus.textContent = 'Preparing unlock operation...';
+    dom.unlockProgressPath.textContent = '';
+    dom.unlockProgressCompleted.textContent = `0 of ${total} completed`;
+    dom.unlockProgressSuccess.textContent = '0 succeeded';
+    dom.unlockProgressFailed.textContent = '0 failed';
+    dom.unlockProgressModal.classList.remove('hidden');
+}
+
+function updateUnlockProgress({
+    completed,
+    total,
+    current,
+    path,
+    succeeded,
+    failed,
+    refreshing = false,
+}) {
+    dom.unlockProgressBar.value = completed;
+    dom.unlockProgressStatus.textContent = refreshing
+        ? 'Refreshing lock list...'
+        : `Unlocking ${current} of ${total}`;
+    dom.unlockProgressPath.textContent = refreshing ? '' : path;
+    dom.unlockProgressCompleted.textContent = `${completed} of ${total} completed`;
+    dom.unlockProgressSuccess.textContent = `${succeeded} succeeded`;
+    dom.unlockProgressFailed.textContent = `${failed} failed`;
+}
+
+function endUnlockProgress() {
+    dom.unlockProgressModal.classList.add('hidden');
+    setAppInteractionDisabled(false);
+    state.operationInProgress = false;
+}
+
+async function unlockLocksWithProgress(locks, title, forceForLock = () => false) {
+    const results = [];
+    let succeeded = 0;
+    let failed = 0;
+    beginUnlockProgress(title, locks.length);
+
+    try {
+        for (let index = 0; index < locks.length; index++) {
+            const lock = locks[index];
+            updateUnlockProgress({
+                completed: index,
+                total: locks.length,
+                current: index + 1,
+                path: lock.path,
+                succeeded,
+                failed,
+            });
+
+            let result;
+            try {
+                result = await tauriInvoke('unlock_file', {
+                    id: lock.id,
+                    path: lock.path,
+                    force: forceForLock(lock),
+                });
+            } catch (err) {
+                result = {
+                    success: false,
+                    message: err.message || String(err),
+                    lock_id: lock.id,
+                    path: lock.path,
+                };
+            }
+
+            results.push(result);
+            if (result.success) {
+                succeeded++;
+            } else {
+                failed++;
+            }
+        }
+
+        updateUnlockProgress({
+            completed: locks.length,
+            total: locks.length,
+            current: locks.length,
+            path: '',
+            succeeded,
+            failed,
+            refreshing: true,
+        });
+        await refreshLocks(false, true);
+        return results;
+    } finally {
+        endUnlockProgress();
+    }
+}
+
+function showUnlockResults(results) {
+    const successResults = results.filter(result => result.success);
+    const failedResults = results.filter(result => !result.success);
+    let msg = '';
+
+    for (const result of successResults) {
+        msg += `✓ ${result.path || result.message}\n`;
+    }
+    for (const result of failedResults) {
+        msg += `✗ ${result.path ? `${result.path}: ` : ''}${result.message}\n`;
+    }
+
+    if (msg) {
+        showToast(msg.trim(), failedResults.length === 0 ? 'success' : 'error');
+    }
+}
+
 // ─── Actions ───────────────────────────────────────────────────────
 
 async function handleUnlock(id, path = '', force = false) {
@@ -644,10 +779,13 @@ async function handleUnlock(id, path = '', force = false) {
         }
 
         try {
-            const result = await tauriInvoke('unlock_file', { id, path, force });
+            const [result] = await unlockLocksWithProgress(
+                [{ id, path }],
+                force ? 'Force Unlocking File' : 'Unlocking File',
+                () => force
+            );
             if (result.success) {
                 showToast(result.message, 'success');
-                await refreshLocks();
             } else {
                 showToast(result.message, 'error');
             }
@@ -667,29 +805,12 @@ async function handleUnlockAll() {
         }
 
         try {
-            const results = await tauriInvoke('unlock_all_my');
-            const successResults = results.filter(r => r.success);
-            const failedResults = results.filter(r => !r.success);
-
-            let msg = '';
-            for (const r of successResults) {
-                if (r.path) {
-                    msg += `✓ ${r.path}\n`;
-                }
-            }
-            for (const r of failedResults) {
-                if (r.path) {
-                    msg += `✗ ${r.path}: ${r.message}\n`;
-                } else {
-                    msg += `✗ ${r.message}\n`;
-                }
-            }
-
-            if (msg) {
-                showToast(msg.trim(), successResults.length > 0 ? 'success' : 'error');
-            }
-
-            await refreshLocks();
+            const locks = [...state.myLocks];
+            const results = await unlockLocksWithProgress(
+                locks,
+                'Unlocking My Locks'
+            );
+            showUnlockResults(results);
         } catch (err) {
             showToast(`Failed to unlock: ${err.message || err}`, 'error');
         }
@@ -717,40 +838,12 @@ async function handleUnlockAllVisible() {
         }
 
         try {
-            const results = [];
-            for (const lock of visibleLocks) {
-                try {
-                    const result = await tauriInvoke('unlock_file', {
-                        id: lock.id,
-                        path: lock.path,
-                        force: !isLockOwned(lock),
-                    });
-                    results.push(result);
-                } catch (err) {
-                    results.push({
-                        success: false,
-                        message: err.message || String(err),
-                        lock_id: lock.id,
-                        path: lock.path,
-                    });
-                }
-            }
-
-            const successResults = results.filter(r => r.success);
-            const failedResults = results.filter(r => !r.success);
-            let msg = '';
-
-            for (const result of successResults) {
-                msg += `✓ ${result.path || result.message}\n`;
-            }
-            for (const result of failedResults) {
-                msg += `✗ ${result.path ? `${result.path}: ` : ''}${result.message}\n`;
-            }
-
-            if (msg) {
-                showToast(msg.trim(), failedResults.length === 0 ? 'success' : 'error');
-            }
-            await refreshLocks();
+            const results = await unlockLocksWithProgress(
+                visibleLocks,
+                'Unlocking Visible Locks',
+                lock => !isLockOwned(lock)
+            );
+            showUnlockResults(results);
         } catch (err) {
             showToast(`Failed to unlock visible locks: ${err.message || err}`, 'error');
         }
@@ -773,34 +866,11 @@ async function handleRemoveStale() {
         }
 
         try {
-            let success = 0;
-            let failed = 0;
-            let msg = '';
-            for (const lock of staleLocks) {
-                const result = await tauriInvoke('unlock_file', { id: lock.id, path: lock.path });
-                if (result.success) {
-                    success++;
-                    if (result.path) {
-                        msg += `✓ ${result.path}\n`;
-                    }
-                } else {
-                    failed++;
-                    if (result.path) {
-                        msg += `✗ ${result.path}: ${result.message}\n`;
-                    } else {
-                        msg += `✗ ${result.message}\n`;
-                    }
-                }
-            }
-
-            if (success > 0) {
-                showToast(msg.trim(), 'success');
-            }
-            if (failed > 0) {
-                showToast(`${failed} lock${failed > 1 ? 's' : ''} could not be removed`, 'error');
-            }
-
-            await refreshLocks();
+            const results = await unlockLocksWithProgress(
+                staleLocks,
+                'Removing Stale Locks'
+            );
+            showUnlockResults(results);
         } catch (err) {
             showToast(`Failed to remove stale locks: ${err.message || err}`, 'error');
         }
@@ -862,7 +932,11 @@ async function loadGitInfo(overwriteInput = false) {
     }
 }
 
-async function refreshLocks(showToastMsg = true) {
+async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
+    if (state.operationInProgress && !allowDuringOperation) {
+        return;
+    }
+
     state.loading = true;
     render();
 
@@ -961,7 +1035,7 @@ dom.unlockAllVisibleBtn.addEventListener('click', handleUnlockAllVisible);
 dom.removeStaleBtn.addEventListener('click', handleRemoveStale);
 
 // Refresh
-dom.refreshBtn.addEventListener('click', refreshLocks);
+dom.refreshBtn.addEventListener('click', () => refreshLocks());
 
 // Error retry
 dom.errorRetry.addEventListener('click', async () => {
@@ -1013,6 +1087,9 @@ const FOCUS_REFRESH_COOLDOWN_MS = 5000;
 let lastFocusRefresh = 0;
 
 window.addEventListener('focus', () => {
+    if (state.operationInProgress) {
+        return;
+    }
     const now = Date.now();
     if (now - lastFocusRefresh >= FOCUS_REFRESH_COOLDOWN_MS) {
         lastFocusRefresh = now;
