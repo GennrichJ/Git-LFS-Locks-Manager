@@ -141,6 +141,17 @@
             </button>
         </div>
 
+        <!-- Unlock All Visible Button -->
+        <div class="unlock-all-container hidden" id="unlock-all-visible-container">
+            <button id="unlock-all-visible-btn" class="btn btn-danger btn-large">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <span id="unlock-all-visible-label">Unlock All Visible Locks</span>
+            </button>
+        </div>
+
         <!-- Remove Stale Locks Button -->
         <div class="remove-stale-container hidden" id="remove-stale-container">
             <button id="remove-stale-btn" class="btn btn-warning btn-large">
@@ -227,6 +238,7 @@
                     <ul>
                         <li>Click <strong>Unlock</strong> on an individual file to release its lock</li>
                         <li>Click <strong>Unlock All My Locks</strong> to release all locks you own</li>
+                        <li>On <strong>All Locks</strong>, users with force-unlock permission can unlock every lock currently shown by the active search filter</li>
                         <li>If force unlock is unavailable, use <strong>My Locks</strong> to release files you own</li>
                         <li>Click <strong>Remove Stale Locks</strong> to bulk-remove your locks that are over 7 days old</li>
                     </ul>

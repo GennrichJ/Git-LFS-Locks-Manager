@@ -286,6 +286,8 @@ function generateMockTauriScript(): string {
         const path = (args && args.path) || '';
         const force = Boolean(args && args.force);
         window._lastUnlockForce = force;
+        var unlockCalls = window._unlockCalls || (window._unlockCalls = []);
+        unlockCalls.push({ id, path, force });
         if (id.startsWith('sha256:d4')) {
           if (!force) {
             return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };

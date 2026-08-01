@@ -58,6 +58,9 @@ const dom = {
     errorRetry: document.getElementById('error-retry'),
     unlockAllContainer: document.getElementById('unlock-all-container'),
     unlockAllBtn: document.getElementById('unlock-all-btn'),
+    unlockAllVisibleContainer: document.getElementById('unlock-all-visible-container'),
+    unlockAllVisibleBtn: document.getElementById('unlock-all-visible-btn'),
+    unlockAllVisibleLabel: document.getElementById('unlock-all-visible-label'),
     removeStaleContainer: document.getElementById('remove-stale-container'),
     removeStaleBtn: document.getElementById('remove-stale-btn'),
     statusBar: document.getElementById('status-bar'),
@@ -402,6 +405,14 @@ function render() {
         dom.unlockAllContainer.classList.add('hidden');
     }
 
+    if (state.activeTab === 'all-lock' && state.gitInfo?.can_force_unlock === true && locks.length > 0) {
+        dom.unlockAllVisibleContainer.classList.remove('hidden');
+        dom.unlockAllVisibleLabel.textContent =
+            `Unlock All Visible Locks (${locks.length})`;
+    } else {
+        dom.unlockAllVisibleContainer.classList.add('hidden');
+    }
+
     // Show/hide remove stale button
     if (state.activeTab === 'my-lock') {
         const staleLocks = state.myLocks.filter(l => {
@@ -482,11 +493,7 @@ function renderLockList(locks) {
 
     locks.forEach((lock) => {
         const card = document.createElement('div');
-        const emailMatches = state.gitInfo?.git_user_email && lock.owner.email &&
-            lock.owner.email.toLowerCase() === state.gitInfo.git_user_email.toLowerCase();
-        const nameMatches = state.gitInfo?.git_user_name && lock.owner.name &&
-            lock.owner.name.toLowerCase() === state.gitInfo.git_user_name.toLowerCase();
-        const isOwned = Boolean(emailMatches || nameMatches);
+        const isOwned = isLockOwned(lock);
 
         card.className = `lock-card ${isOwned ? 'lock-owned' : 'lock-other'}`;
 
@@ -568,6 +575,14 @@ function renderLockList(locks) {
     });
 }
 
+function isLockOwned(lock) {
+    const emailMatches = state.gitInfo?.git_user_email && lock.owner.email &&
+        lock.owner.email.toLowerCase() === state.gitInfo.git_user_email.toLowerCase();
+    const nameMatches = state.gitInfo?.git_user_name && lock.owner.name &&
+        lock.owner.name.toLowerCase() === state.gitInfo.git_user_name.toLowerCase();
+    return Boolean(emailMatches || nameMatches);
+}
+
 function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
@@ -600,6 +615,8 @@ function disableAllUnlockButtons() {
     });
     const unlockAllBtn = document.getElementById('unlock-all-btn');
     if (unlockAllBtn) unlockAllBtn.disabled = true;
+    const unlockAllVisibleBtn = document.getElementById('unlock-all-visible-btn');
+    if (unlockAllVisibleBtn) unlockAllVisibleBtn.disabled = true;
     const removeStaleBtn = document.getElementById('remove-stale-btn');
     if (removeStaleBtn) removeStaleBtn.disabled = true;
 }
@@ -610,6 +627,8 @@ function enableAllUnlockButtons() {
     });
     const unlockAllBtn = document.getElementById('unlock-all-btn');
     if (unlockAllBtn) unlockAllBtn.disabled = false;
+    const unlockAllVisibleBtn = document.getElementById('unlock-all-visible-btn');
+    if (unlockAllVisibleBtn) unlockAllVisibleBtn.disabled = false;
     const removeStaleBtn = document.getElementById('remove-stale-btn');
     if (removeStaleBtn) removeStaleBtn.disabled = false;
 }
@@ -673,6 +692,67 @@ async function handleUnlockAll() {
             await refreshLocks();
         } catch (err) {
             showToast(`Failed to unlock: ${err.message || err}`, 'error');
+        }
+    } finally {
+        enableAllUnlockButtons();
+    }
+}
+
+async function handleUnlockAllVisible() {
+    const visibleLocks = getFilteredLocks();
+    if (state.activeTab !== 'all-lock' ||
+        state.gitInfo?.can_force_unlock !== true ||
+        visibleLocks.length === 0) {
+        return;
+    }
+
+    disableAllUnlockButtons();
+    try {
+        const count = visibleLocks.length;
+        if (!await showConfirm(
+            'Unlock All Visible Locks',
+            `You are about to unlock ${count} visible lock${count === 1 ? '' : 's'}. Only locks matching the current filter will be affected.`
+        )) {
+            return;
+        }
+
+        try {
+            const results = [];
+            for (const lock of visibleLocks) {
+                try {
+                    const result = await tauriInvoke('unlock_file', {
+                        id: lock.id,
+                        path: lock.path,
+                        force: !isLockOwned(lock),
+                    });
+                    results.push(result);
+                } catch (err) {
+                    results.push({
+                        success: false,
+                        message: err.message || String(err),
+                        lock_id: lock.id,
+                        path: lock.path,
+                    });
+                }
+            }
+
+            const successResults = results.filter(r => r.success);
+            const failedResults = results.filter(r => !r.success);
+            let msg = '';
+
+            for (const result of successResults) {
+                msg += `✓ ${result.path || result.message}\n`;
+            }
+            for (const result of failedResults) {
+                msg += `✗ ${result.path ? `${result.path}: ` : ''}${result.message}\n`;
+            }
+
+            if (msg) {
+                showToast(msg.trim(), failedResults.length === 0 ? 'success' : 'error');
+            }
+            await refreshLocks();
+        } catch (err) {
+            showToast(`Failed to unlock visible locks: ${err.message || err}`, 'error');
         }
     } finally {
         enableAllUnlockButtons();
@@ -877,6 +957,7 @@ dom.sortSelect.addEventListener('change', (e) => {
 
 // Unlock all
 dom.unlockAllBtn.addEventListener('click', handleUnlockAll);
+dom.unlockAllVisibleBtn.addEventListener('click', handleUnlockAllVisible);
 dom.removeStaleBtn.addEventListener('click', handleRemoveStale);
 
 // Refresh
