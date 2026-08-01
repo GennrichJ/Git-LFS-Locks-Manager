@@ -23,6 +23,7 @@ test.describe('Tauri API Compatibility', () => {
               git_user_email: 'test@test.com',
               lfs_initialized: true,
               lfs_server_reachable: true,
+              can_force_unlock: true,
             };
           },
         },
@@ -51,6 +52,7 @@ test.describe('Tauri API Compatibility', () => {
             git_user_email: null,
             lfs_initialized: false,
             lfs_server_reachable: null,
+            can_force_unlock: false,
           };
         },
       };

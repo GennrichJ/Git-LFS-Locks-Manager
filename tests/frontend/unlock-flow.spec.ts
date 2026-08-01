@@ -18,7 +18,7 @@ test.describe('Unlock Flow', () => {
     await expect(page.locator('#confirm-title')).toContainText('Unlock File');
   });
 
-  test('unlock button on others file shows confirmation then error', async ({ page }) => {
+  test('unlock button on others file force unlocks it', async ({ page }) => {
     // Carol Wu owns inference_model.bin - find it by path
     const card = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("inference_model.bin")') });
     const unlockBtn = card.locator('[data-action="unlock"]');
@@ -27,11 +27,10 @@ test.describe('Unlock Flow', () => {
     await expect(page.locator('#confirm-modal')).toBeVisible();
     await expect(page.locator('#confirm-title')).toContainText('Unlock File');
     
-    // Confirm and check that card remains (unlock failed)
+    // Confirm and check that the force-unlock request removes the card.
     await page.locator('#confirm-ok').click();
-    
-    // Card should still be visible (unlock didn't succeed)
-    await expect(card).toBeVisible();
+    await expect(card).toBeHidden();
+    expect(await page.evaluate(() => (window as any)._lastUnlockForce)).toBe(true);
   });
 
   test('unlock all my locks shows confirmation with count', async ({ page }) => {

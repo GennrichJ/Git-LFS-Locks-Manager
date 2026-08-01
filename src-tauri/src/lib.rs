@@ -99,6 +99,7 @@ pub struct GitInfo {
     pub git_user_email: Option<String>,
     pub lfs_initialized: bool,
     pub lfs_server_reachable: Option<bool>,
+    pub can_force_unlock: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,6 +154,54 @@ fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> 
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn check_force_unlock_permission(repo_path: &PathBuf) -> bool {
+    if run_git(&["rev-parse", "--verify", "HEAD"], Some(repo_path)).is_err() {
+        return false;
+    }
+
+    let permission_ref = format!(
+        "HEAD:refs/heads/__git_lfs_lock_manager_permission_check_{}",
+        std::process::id()
+    );
+    let mut cmd = Command::new("git");
+    cmd.args([
+        "push",
+        "--dry-run",
+        "--porcelain",
+        "--no-verify",
+        "origin",
+        permission_ref.as_str(),
+    ])
+    .current_dir(repo_path)
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("GCM_INTERACTIVE", "Never")
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(_) => return false,
+    };
+    let started_at = std::time::Instant::now();
+
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if started_at.elapsed() < std::time::Duration::from_secs(8) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
 }
 
 fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
@@ -422,6 +471,16 @@ async fn get_git_info(repo_path: Option<String>) -> Result<GitInfo, String> {
     } else {
         None
     };
+    let can_force_unlock = if lfs_initialized && remote_url.is_some() {
+        let permission_repo_path = repo_path.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            check_force_unlock_permission(&permission_repo_path)
+        })
+        .await
+        .unwrap_or(false)
+    } else {
+        false
+    };
 
     Ok(GitInfo {
         repo_path: repo_path.to_string_lossy().to_string(),
@@ -431,6 +490,7 @@ async fn get_git_info(repo_path: Option<String>) -> Result<GitInfo, String> {
         git_user_email,
         lfs_initialized,
         lfs_server_reachable,
+        can_force_unlock,
     })
 }
 
@@ -503,20 +563,30 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         .collect())
 }
 
-/// Builds the argument list for `git lfs unlock --id <id>`.
-fn build_unlock_args(id: &str) -> Vec<&str> {
-    vec!["lfs", "unlock", "--id", id]
+/// Builds the argument list for `git lfs unlock --id <id> [--force]`.
+fn build_unlock_args(id: &str, force: bool) -> Vec<&str> {
+    let mut args = vec!["lfs", "unlock", "--id", id];
+    if force {
+        args.push("--force");
+    }
+    args
 }
 
 #[tauri::command]
-async fn unlock_file(id: String, repo_path: Option<String>, path: Option<String>) -> Result<UnlockResult, String> {
+async fn unlock_file(
+    id: String,
+    repo_path: Option<String>,
+    path: Option<String>,
+    force: Option<bool>,
+) -> Result<UnlockResult, String> {
     let repo_path = if let Some(p) = repo_path {
         PathBuf::from(p)
     } else {
         find_git_root(None).map_err(|e| e.to_string())?
     };
 
-    let cmd_args = build_unlock_args(&id);
+    let force = force.unwrap_or(false);
+    let cmd_args = build_unlock_args(&id, force);
     info!("Unlocking lock {} with: {:?}", id, cmd_args);
     let output = run_git(
         &cmd_args,
@@ -539,8 +609,12 @@ async fn unlock_file(id: String, repo_path: Option<String>, path: Option<String>
             let (success, message) = if err_str.contains("already") || err_str.contains("not found") {
                 (true, "Lock was already released.".to_string())
             } else if err_str.contains("permission") || err_str.contains("403") {
-                (false, "Permission denied. You can only unlock files you own."
-                    .to_string())
+                let message = if force {
+                    "Permission denied. You do not have permission to force unlock this file."
+                } else {
+                    "Permission denied. You can only unlock files you own."
+                };
+                (false, message.to_string())
             } else if err_str.contains("network") || err_str.contains("connection") {
                 (false, "Network error. Check your internet connection and try again."
                     .to_string())
@@ -573,7 +647,7 @@ async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, S
     let mut results = Vec::new();
     for lock in my_locks {
         let path = lock.path.clone();
-        let result = unlock_file(lock.id, repo_path.clone(), Some(path.clone())).await;
+        let result = unlock_file(lock.id, repo_path.clone(), Some(path.clone()), None).await;
         results.push(result.unwrap_or_else(|e| UnlockResult {
             success: false,
             message: e,
@@ -1469,24 +1543,31 @@ Endpoint=https://custom-lfs.example.com/info/lfs (auth=basic)
 
     #[test]
     fn test_build_unlock_args_uses_unlock_flag() {
-        let args = build_unlock_args("12345");
+        let args = build_unlock_args("12345", false);
         assert_eq!(args, vec!["lfs", "unlock", "--id", "12345"]);
     }
 
     #[test]
     fn test_build_unlock_args_with_sha256_id() {
-        let args = build_unlock_args("sha256:abcdef123456");
+        let args = build_unlock_args("sha256:abcdef123456", false);
         assert_eq!(args, vec!["lfs", "unlock", "--id", "sha256:abcdef123456"]);
         assert_eq!(args[2], "--id");
     }
 
     #[test]
     fn test_build_unlock_args_does_not_use_locks_subcommand() {
-        let args = build_unlock_args("any-id");
+        let args = build_unlock_args("any-id", false);
         assert_eq!(args[1], "unlock");
         for arg in &args {
             assert_ne!(*arg, "--un", "Must not use the truncated --un flag");
             assert_ne!(*arg, "--unlock", "Must not use --unlock flag (belongs to `locks`, not `unlock`)");
         }
     }
+
+    #[test]
+    fn test_build_unlock_args_adds_force_when_requested() {
+        let args = build_unlock_args("12345", true);
+        assert_eq!(args, vec!["lfs", "unlock", "--id", "12345", "--force"]);
+    }
+
 }

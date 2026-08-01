@@ -477,11 +477,16 @@ function showState(type) {
 
 function renderLockList(locks) {
     dom.locksList.innerHTML = '';
+    const showUnlockActions =
+        state.activeTab === 'my-lock' || state.gitInfo?.can_force_unlock === true;
 
     locks.forEach((lock) => {
         const card = document.createElement('div');
-        const isOwned = state.gitInfo?.git_user_email &&
+        const emailMatches = state.gitInfo?.git_user_email && lock.owner.email &&
             lock.owner.email.toLowerCase() === state.gitInfo.git_user_email.toLowerCase();
+        const nameMatches = state.gitInfo?.git_user_name && lock.owner.name &&
+            lock.owner.name.toLowerCase() === state.gitInfo.git_user_name.toLowerCase();
+        const isOwned = Boolean(emailMatches || nameMatches);
 
         card.className = `lock-card ${isOwned ? 'lock-owned' : 'lock-other'}`;
 
@@ -505,6 +510,13 @@ function renderLockList(locks) {
         const idDisplay = lock.id.length > 20
             ? lock.id.substring(0, 16) + '...'
             : lock.id;
+        const unlockButton = showUnlockActions
+            ? `
+                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" data-path="${escapeHtml(lock.path)}" data-force="${!isOwned && state.activeTab === 'all-lock'}" title="${isOwned ? 'Unlock this file' : 'Force unlock this file'}">
+                    ${isOwned ? 'Unlock' : 'Force Unlock'}
+                </button>
+            `
+            : '';
 
         card.innerHTML = `
             <div class="lock-info">
@@ -530,9 +542,7 @@ function renderLockList(locks) {
                         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
                 </button>
-                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" data-path="${escapeHtml(lock.path)}" title="${isOwned ? 'Unlock this file' : 'Unlock this file (may require admin)'}">
-                    ${isOwned ? 'Unlock' : 'Unlock'}
-                </button>
+                ${unlockButton}
             </div>
         `;
 
@@ -545,7 +555,8 @@ function renderLockList(locks) {
             const btnEl = e.target.closest('[data-action="unlock"]');
             const id = btnEl.dataset.id;
             const path = btnEl.dataset.path || '';
-            handleUnlock(id, path);
+            const force = btnEl.dataset.force === 'true';
+            handleUnlock(id, path, force);
         });
     });
 
@@ -605,15 +616,16 @@ function enableAllUnlockButtons() {
 
 // ─── Actions ───────────────────────────────────────────────────────
 
-async function handleUnlock(id, path = '') {
+async function handleUnlock(id, path = '', force = false) {
     disableAllUnlockButtons();
     try {
-        if (!await showConfirm('Unlock File', 'Are you sure you want to unlock this file? Once unlocked, others will be able to edit it too.')) {
+        const title = force ? 'Force Unlock File' : 'Unlock File';
+        if (!await showConfirm(title, 'Are you sure you want to unlock this file? Once unlocked, others will be able to edit it too.')) {
             return;
         }
 
         try {
-            const result = await tauriInvoke('unlock_file', { id, path });
+            const result = await tauriInvoke('unlock_file', { id, path, force });
             if (result.success) {
                 showToast(result.message, 'success');
                 await refreshLocks();

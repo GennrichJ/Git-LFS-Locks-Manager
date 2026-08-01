@@ -27,6 +27,7 @@ export interface GitInfo {
   git_user_email: string | null;
   lfs_initialized: boolean;
   lfs_server_reachable: boolean | null;
+  can_force_unlock: boolean;
 }
 
 export interface UnlockResult {
@@ -55,6 +56,7 @@ export const MOCK_GIT_INFO: GitInfo = {
   git_user_email: 'alice@devteam.com',
   lfs_initialized: true,
   lfs_server_reachable: true,
+  can_force_unlock: true,
 };
 
 /**
@@ -68,6 +70,7 @@ export const MOCK_GIT_INFO_2: GitInfo = {
   git_user_email: 'alice@devteam.com',
   lfs_initialized: true,
   lfs_server_reachable: true,
+  can_force_unlock: true,
 };
 
 /**
@@ -281,11 +284,17 @@ function generateMockTauriScript(): string {
       case 'unlock_file': {
         const id = (args && args.id) || '';
         const path = (args && args.path) || '';
+        const force = Boolean(args && args.force);
+        window._lastUnlockForce = force;
         if (id.startsWith('sha256:d4')) {
-          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
+          if (!force) {
+            return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
+          }
         }
         if (id.startsWith('sha256:e5')) {
-          return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
+          if (!force) {
+            return { success: false, message: 'Permission denied. You can only unlock files you own.', lock_id: id, path };
+          }
         }
         unlockedIds.push(id);
         return { success: true, message: 'Successfully unlocked', lock_id: id, path };
