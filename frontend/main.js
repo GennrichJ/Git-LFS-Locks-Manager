@@ -1082,13 +1082,9 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
     }
     // / to focus search (only when not in an input)
-    if (e.key === '/') {
-        if (document.activeElement === dom.searchInput) {
-            e.preventDefault();
-        } else if (!isInputFocused()) {
-            e.preventDefault();
-            dom.searchInput.focus();
-        }
+    if (e.key === '/' && !isInputFocused()) {
+        e.preventDefault();
+        dom.searchInput.focus();
     }
     // Escape to clear search when focused
     if (e.key === 'Escape' && document.activeElement === dom.searchInput && state.searchQuery) {

@@ -23,14 +23,14 @@ test.describe('Keyboard Shortcuts', () => {
     await expect(input).toBeFocused();
   });
 
-  test('pressing / when an input is already focused does nothing', async ({ page }) => {
+  test('pressing / while search is focused types a slash', async ({ page }) => {
     const input = page.locator('#search-input');
     await input.click();
-    await input.fill('existing text');
+    await input.fill('src');
     
     await page.keyboard.press('/');
     await expect(input).toBeFocused();
-    await expect(input).toHaveValue('existing text');
+    await expect(input).toHaveValue('src/');
   });
 
   test('pressing Escape while search has content clears it', async ({ page }) => {
