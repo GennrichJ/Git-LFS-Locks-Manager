@@ -95,6 +95,48 @@ test.describe('Unlock Flow', () => {
     expect(toastText).toContain('training_data.csv');
   });
 
+  test('bulk unlock runs unlocks concurrently, not one at a time', async ({ page }) => {
+    // Track how many unlock_file invokes are in flight at once. With a 200ms
+    // simulated delay per unlock, sequential execution would never overlap
+    // (max active = 1); the concurrent pool should have several in flight.
+    // Note: init scripts only run on navigation, and beforeEach already
+    // loaded the page, so reload for the wrapper to take effect.
+    await page.addInitScript(() => {
+      window._unlockDelayMs = 200;
+      const origInvoke = window.__TAURI__.core.invoke;
+      const trackedInvoke = async function (cmd, args) {
+        if (cmd === 'unlock_file') {
+          window._activeUnlocks = (window._activeUnlocks || 0) + 1;
+          window._maxActiveUnlocks = Math.max(window._maxActiveUnlocks || 0, window._activeUnlocks);
+          try {
+            return await origInvoke(cmd, args);
+          } finally {
+            window._activeUnlocks--;
+          }
+        }
+        return origInvoke(cmd, args);
+      };
+      window.__TAURI__.invoke = trackedInvoke;
+      window.__TAURI__.core.invoke = trackedInvoke;
+    });
+    await page.goto('/');
+
+    await page.locator('#tab-my-lock').click();
+    await page.waitForSelector('#locks-list');
+
+    await page.locator('#unlock-all-btn').click();
+    await expect(page.locator('#confirm-modal')).toBeVisible();
+    await page.locator('#confirm-ok').click();
+
+    // All 4 owned locks should still be unlocked successfully
+    const toast = page.locator('.toast').filter({ hasText: 'model_v1.bin' });
+    await expect(toast).toBeVisible();
+
+    // And multiple unlocks must have been in flight simultaneously
+    const maxActive = await page.evaluate(() => (window as any)._maxActiveUnlocks || 0);
+    expect(maxActive).toBeGreaterThan(1);
+  });
+
   test('unlock file button passes path to backend', async ({ page }) => {
     const biasCard = page.locator('.lock-card').filter({ has: page.locator('.lock-path:has-text("bias.bin")') });
     const unlockBtn = biasCard.locator('[data-action="unlock"]');

@@ -693,47 +693,70 @@ function endUnlockProgress() {
     state.operationInProgress = false;
 }
 
+// The LFS API has no bulk-unlock endpoint (each unlock is its own HTTP
+// request), so bulk speed comes from running unlocks concurrently. 6 is in
+// line with git-lfs's own default of 8 concurrent transfers while staying
+// polite to the server.
+const BULK_UNLOCK_CONCURRENCY = 6;
+
 async function unlockLocksWithProgress(locks, title, forceForLock = () => false) {
-    const results = [];
+    const results = new Array(locks.length);
     let succeeded = 0;
     let failed = 0;
+    let nextIndex = 0;
+    let started = 0;
     beginUnlockProgress(title, locks.length);
 
     try {
-        for (let index = 0; index < locks.length; index++) {
-            const lock = locks[index];
-            updateUnlockProgress({
-                completed: index,
-                total: locks.length,
-                current: index + 1,
-                path: lock.path,
-                succeeded,
-                failed,
-            });
-
-            let result;
-            try {
-                result = await tauriInvoke('unlock_file', {
-                    id: lock.id,
+        const workerCount = Math.min(BULK_UNLOCK_CONCURRENCY, locks.length);
+        const workers = Array.from({ length: workerCount }, () => (async () => {
+            while (nextIndex < locks.length) {
+                const index = nextIndex++;
+                const lock = locks[index];
+                started++;
+                updateUnlockProgress({
+                    completed: succeeded + failed,
+                    total: locks.length,
+                    current: started,
                     path: lock.path,
-                    force: forceForLock(lock),
+                    succeeded,
+                    failed,
                 });
-            } catch (err) {
-                result = {
-                    success: false,
-                    message: err.message || String(err),
-                    lock_id: lock.id,
-                    path: lock.path,
-                };
-            }
 
-            results.push(result);
-            if (result.success) {
-                succeeded++;
-            } else {
-                failed++;
+                let result;
+                try {
+                    result = await tauriInvoke('unlock_file', {
+                        id: lock.id,
+                        path: lock.path,
+                        force: forceForLock(lock),
+                    });
+                } catch (err) {
+                    result = {
+                        success: false,
+                        message: err.message || String(err),
+                        lock_id: lock.id,
+                        path: lock.path,
+                    };
+                }
+
+                results[index] = result;
+                if (result.success) {
+                    succeeded++;
+                } else {
+                    failed++;
+                }
+                updateUnlockProgress({
+                    completed: succeeded + failed,
+                    total: locks.length,
+                    current: started,
+                    path: lock.path,
+                    succeeded,
+                    failed,
+                });
             }
-        }
+        })());
+
+        await Promise.all(workers);
 
         updateUnlockProgress({
             completed: locks.length,

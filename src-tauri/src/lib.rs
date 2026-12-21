@@ -563,6 +563,11 @@ async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         .collect())
 }
 
+/// Maximum unlocks to run in parallel during bulk operations. The LFS API has
+/// no bulk-unlock endpoint (one HTTP request per lock), so concurrency is the
+/// speed lever. Mirrors `BULK_UNLOCK_CONCURRENCY` in the frontend.
+const BULK_UNLOCK_CONCURRENCY: usize = 6;
+
 /// Builds the argument list for `git lfs unlock --id <id> [--force]`.
 fn build_unlock_args(id: &str, force: bool) -> Vec<&str> {
     let mut args = vec!["lfs", "unlock", "--id", id];
@@ -586,26 +591,30 @@ async fn unlock_file(
     };
 
     let force = force.unwrap_or(false);
-    let cmd_args = build_unlock_args(&id, force);
-    info!("Unlocking lock {} with: {:?}", id, cmd_args);
-    let output = run_git(
-        &cmd_args,
-        Some(&repo_path),
-    );
+    let lock_id = id.clone();
+    // Run the git subprocess on the blocking pool so concurrent bulk unlocks
+    // don't occupy (and starve) Tauri's async runtime threads.
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        let cmd_args = build_unlock_args(&id, force);
+        info!("Unlocking lock {} with: {:?}", id, cmd_args);
+        run_git(&cmd_args, Some(&repo_path))
+    })
+    .await
+    .map_err(|e| format!("Unlock task failed: {}", e))?;
 
     match output {
         Ok(ref stdout) => {
-            info!("Lock {} unlocked successfully: {}", id, stdout.trim());
+            info!("Lock {} unlocked successfully: {}", lock_id, stdout.trim());
             Ok(UnlockResult {
                 success: true,
-                message: format!("Successfully unlocked: {}", id.chars().take(12).collect::<String>()),
-                lock_id: id,
+                message: format!("Successfully unlocked: {}", lock_id.chars().take(12).collect::<String>()),
+                lock_id,
                 path: path.unwrap_or_default(),
             })
         }
         Err(e) => {
             let err_str = e.to_string();
-            warn!("Lock {} unlock failed: {}", id, err_str);
+            warn!("Lock {} unlock failed: {}", lock_id, err_str);
             let (success, message) = if err_str.contains("already") || err_str.contains("not found") {
                 (true, "Lock was already released.".to_string())
             } else if err_str.contains("permission") || err_str.contains("403") {
@@ -624,7 +633,7 @@ async fn unlock_file(
             Ok(UnlockResult {
                 success,
                 message,
-                lock_id: id,
+                lock_id,
                 path: path.unwrap_or_default(),
             })
         }
@@ -644,16 +653,41 @@ async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, S
         }]);
     }
 
-    let mut results = Vec::new();
-    for lock in my_locks {
-        let path = lock.path.clone();
-        let result = unlock_file(lock.id, repo_path.clone(), Some(path.clone()), None).await;
-        results.push(result.unwrap_or_else(|e| UnlockResult {
-            success: false,
-            message: e,
-            lock_id: String::new(),
-            path,
-        }));
+    let mut results = Vec::with_capacity(my_locks.len());
+    // Unlock in bounded parallel chunks (the LFS API is one request per lock,
+    // so concurrency is what makes bulk unlocks fast). Chunks are awaited in
+    // order, so results keep the original lock ordering.
+    for chunk in my_locks.chunks(BULK_UNLOCK_CONCURRENCY) {
+        let mut handles = Vec::with_capacity(chunk.len());
+        for lock in chunk {
+            let path = lock.path.clone();
+            let handle = tauri::async_runtime::spawn(unlock_file(
+                lock.id.clone(),
+                repo_path.clone(),
+                Some(path.clone()),
+                None,
+            ));
+            handles.push((path, handle));
+        }
+
+        for (path, handle) in handles {
+            let result = match handle.await {
+                Ok(Ok(result)) => result,
+                Ok(Err(e)) => UnlockResult {
+                    success: false,
+                    message: e,
+                    lock_id: String::new(),
+                    path,
+                },
+                Err(e) => UnlockResult {
+                    success: false,
+                    message: format!("Unlock task failed: {}", e),
+                    lock_id: String::new(),
+                    path,
+                },
+            };
+            results.push(result);
+        }
     }
 
     Ok(results)

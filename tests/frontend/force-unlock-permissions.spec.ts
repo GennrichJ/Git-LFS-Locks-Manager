@@ -86,7 +86,7 @@ test.describe('Force Unlock Permissions', () => {
   });
 
   test('bulk unlock blocks the UI, reports progress, and suppresses refreshes', async ({ page }) => {
-    await page.addInitScript(`${MOCK_TAURI_SCRIPT}\nwindow._unlockDelayMs = 150;`);
+    await page.addInitScript(`${MOCK_TAURI_SCRIPT}\nwindow._unlockDelayMs = 300;`);
     await page.goto('/');
     await page.locator('#tab-all-lock').click();
     await page.locator('#search-input').fill('Bob');
@@ -96,7 +96,8 @@ test.describe('Force Unlock Permissions', () => {
     await page.locator('#confirm-ok').click();
 
     await expect(page.locator('#unlock-progress-modal')).toBeVisible();
-    await expect(page.locator('#unlock-progress-status')).toContainText('Unlocking 1 of 2');
+    // Unlocks run concurrently, so both filtered locks are started immediately.
+    await expect(page.locator('#unlock-progress-status')).toContainText('Unlocking 2 of 2');
     await expect(page.locator('#unlock-progress-path')).not.toBeEmpty();
     await expect(page.locator('#refresh-btn')).toBeDisabled();
     expect(await page.locator('main').evaluate((element: any) => element.inert)).toBe(true);
