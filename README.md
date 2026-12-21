@@ -13,9 +13,11 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - **Lock age indicators** — Visual cues for how long files have been locked (green/yellow/red)
 - **Dark & light themes** — Toggle between themes, preference is saved automatically
 - **Copy lock IDs** — One-click copy for sharing lock IDs
-- **Remove Stale Locks** — Bulk-remove locks older than 7 days
+- **Remove Stale Locks** — Bulk-remove your own locks older than 7 days
 - **Per-file unlock results** — See individual success/failure when unlocking multiple files
-- **Platform detection** — Recognizes GitHub, GitLab, Bitbucket, and Azure DevOps remotes
+- **Platform detection** — Recognizes GitHub, GitLab, Bitbucket, Azure DevOps, and Gitea/Codeberg remotes
+- **Sorting** — Order locks by path, owner, or age
+- **Auto-refresh** — The lock list refreshes when the window regains focus
 - **Keyboard shortcuts** — `Ctrl+R` to refresh, `/` to focus search, `Esc` to close modals
 
 ## System Requirements
@@ -34,7 +36,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 
 ### Linux Dependencies
 
-One-time install per machine:
+Only needed to build from source (one-time install per machine):
 
 ```bash
 # Ubuntu/Debian
@@ -64,7 +66,7 @@ Download the right file for your platform from the
 
 - **Linux**: the `.AppImage` (runs on any distro), or the `.deb` / `.rpm` for your
   package manager, or the raw `tar.gz` (just the executable; needs GTK3 and
-  WebKit2GTK, see below)
+  WebKit2GTK installed)
 - **Windows**: the `*-setup.exe` installer, or the raw `zip` for a portable,
   no-install build
 - **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
@@ -98,44 +100,45 @@ editing files in `frontend/`, restart the app to see your changes.
 ## Usage
 
 1. Open the app from any Git repository directory (it will auto-detect)
-2. If the app doesn't detect your repository, click the 📁 folder button and enter the repository path
+2. If the app doesn't detect your repository, click the folder button and pick the repository folder. If detection or the picker fails, a text box appears where you can enter the path instead
 3. The app automatically finds your repository's LFS locks
 4. Use the tabs to switch between "My Locks" and "All Locks"
 5. Search to find specific files
-6. Click "Unlock" to release a lock, "Unlock All My Locks" to release all of yours, or "Remove Stale Locks" to bulk-remove locks older than 7 days. The "All Locks" tab only shows unlock actions when your credentials have force-unlock permission, including an "Unlock All Visible Locks" action that respects the current search filter.
+6. Click "Unlock" to release a lock, "Unlock All My Locks" to release all of yours, or "Remove Stale Locks" to bulk-remove your own locks older than 7 days. The "All Locks" tab only shows unlock actions when your credentials have force-unlock permission, including an "Unlock All Visible Locks" action that respects the current search filter.
+
+> **Locks missing from "My Locks"?** The app recognizes your locks by comparing the
+> lock owner with your `git config user.name` and `user.email`. If your LFS server
+> reports a different name (such as your account username), your locks only appear
+> under "All Locks".
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl+R` (or `Cmd+R`) | Refresh lock list |
-| `Ctrl+Shift+I` | Open DevTools |
 | `/` | Focus search bar |
 | `Esc` | Clear search / Close modal |
 
-## Releases
-
-Releases are tagged `vX.Y.Z` and cut from `main` using `scripts/release.sh`:
+## Testing
 
 ```bash
-scripts/release.sh patch    # 1.2.3 -> 1.2.4
-scripts/release.sh minor    # 1.2.3 -> 1.3.0
-scripts/release.sh major    # 1.2.3 -> 2.0.0
-scripts/release.sh 1.2.3    # explicit version
-scripts/release.sh current  # first release only: tag the existing version
+# Rust unit tests
+cargo test
+
+# Frontend tests (Playwright)
+cd tests/frontend
+npm ci                            # first time only
+npx playwright install chromium   # first time only
+npx playwright test
 ```
 
-The version's single source of truth is the root `Cargo.toml`
-(`[workspace.package]`); `src-tauri` inherits it and `tauri.conf.json` picks it
-up automatically. The script bumps the version, commits, tags `vX.Y.Z` and
-pushes; the tag triggers the [Release workflow](.github/workflows/release.yml),
-which builds all three platforms and publishes a GitHub release with:
+`tests/run-all-tests.sh` installs the Playwright dependencies and runs both suites.
 
-- **Linux**: `.AppImage`, `.deb`, `.rpm`, and a raw `tar.gz` of the executable
-- **Windows**: NSIS `*-setup.exe` installer and a raw `zip` of the executable
-- **macOS (Apple Silicon)**: `.dmg` (unsigned — right-click → Open on first launch)
+## Releases
 
-The raw archives contain the executable plus `LICENSE` and this README.
-Release notes are generated automatically. To build bundles locally instead,
-run `npx --yes @tauri-apps/cli@2 build --bundles deb,rpm,appimage`
-(needs the Linux dependencies above).
+Maintainers cut releases from `main` with `scripts/release.sh`; see the Releases
+section of [AGENTS.md](AGENTS.md) for details.
+
+## License
+
+[MIT](LICENSE)

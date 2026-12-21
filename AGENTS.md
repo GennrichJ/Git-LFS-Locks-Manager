@@ -18,14 +18,16 @@
 | Build app | `cargo build --release` (in `src-tauri/`) |
 | Rust tests | `cargo test` (in `src-tauri/`) |
 | Frontend tests | `cd tests/frontend && npx playwright test` |
-| All tests | Run both Rust and Playwright above |
+| Frontend test setup (first time) | `cd tests/frontend && npm ci && npx playwright install chromium` |
+| All tests | `tests/run-all-tests.sh` (also installs Playwright dependencies), or run both of the above |
 | Cut a release | `scripts/release.sh <major\|minor\|patch\|X.Y.Z\|current>` — user runs this only; it commits, tags and pushes |
 | Build bundles locally | `npx --yes @tauri-apps/cli@2 build --bundles deb,rpm,appimage` (from repo root; needs the Linux deps) |
 
 ## Frontend state flow
-- `state.repoPath` stores user-selected repo path (set when user types path + Enter or clicks folder button)
-- `tauriInvoke()` injects `repo_path` into every backend call when `state.repoPath` is set
-- Backend fallback chain: `repo_path arg` → `SELECTED_REPO_PATH` static → `std::env::current_dir()`
+- `state.repoPath` stores user-selected repo path (set when user types path + Enter or picks a folder); if unset, `loadGitInfo()` fills it with the auto-detected repo
+- `tauriInvoke()` injects `repoPath` (Tauri maps it to the Rust `repo_path` argument) into every backend call when `state.repoPath` is set
+- Backend fallback chain: `repo_path` arg → `SELECTED_REPO_PATH` static (currently never set) → `std::env::current_dir()`
+- `#repo-path-input` is hidden by default; it only appears when repo detection or the folder picker fails
 
 ## Linux dependencies
 Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`
@@ -33,7 +35,8 @@ Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev
 
 ## Gotchas
 - `cargo run --release` launches a GUI app — the process CWD may differ from your terminal
-- Playwright tests use `npx serve` via the config's `webServer`; the `serve` binary is at `node_modules/serve/build/main.js`
+- Playwright's `webServer` config runs `serve` directly with `node`, from `tests/frontend/node_modules/serve/build/main.js`
+- `BULK_UNLOCK_CONCURRENCY` is defined in both `src-tauri/src/lib.rs` and `frontend/main.js`; keep the values in sync
 - The `/` keyboard shortcut does **not** preventDefault when an input is focused (allows typing forward slashes in the repo path input)
 
 ## Releases
