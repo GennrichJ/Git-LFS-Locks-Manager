@@ -1,4 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<rect width="512" height="512" rx="100" fill="#238636"/>
-<text x="256" y="350" font-size="300" font-weight="bold" text-anchor="middle" fill="white" font-family="sans-serif">LFS</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Git LFS Lock Manager</title>
+  <!-- Main edges sit on multiples of 32 so the shapes stay crisp at 32x32. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b3350"/>
+      <stop offset="1" stop-color="#17131f"/>
+    </linearGradient>
+  </defs>
+  <!-- Tile -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#tile)"/>
+  <!-- Shackle -->
+  <path d="M352 480V336a160 160 0 0 1 320 0V480" fill="none" stroke="#ffffff" stroke-width="96"/>
+  <!-- Lock body -->
+  <rect x="224" y="448" width="576" height="416" rx="80" fill="#ff7a66"/>
+  <!-- The shackle legs continue into the body as a Git branch -->
+  <path d="M352 448V768M672 448V544a96 96 0 0 1-96 96H352" fill="none" stroke="#3a1420" stroke-width="64"/>
+  <g fill="#3a1420">
+    <circle cx="352" cy="768" r="68"/>
+    <circle cx="672" cy="544" r="68"/>
+  </g>
 </svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Git LFS Lock Manager</title>
+  <!-- Edges sit on multiples of 32 so the shapes stay crisp at 32x32. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f6f3a"/>
+      <stop offset="1" stop-color="#0b2e1a"/>
+    </linearGradient>
+    <linearGradient id="shackle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd479"/>
+      <stop offset="1" stop-color="#e3a02b"/>
+    </linearGradient>
+  </defs>
+  <!-- Tile -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#tile)"/>
+  <!-- Shackle -->
+  <path d="M368 448V336a144 144 0 0 1 288 0V448" fill="none" stroke="url(#shackle)" stroke-width="96"/>
+  <!-- Lock body: a stack of storage slabs -->
+  <rect x="224" y="416" width="576" height="128" rx="32" fill="#ffffff"/>
+  <rect x="224" y="576" width="576" height="128" rx="32" fill="#dcf5e3"/>
+  <rect x="224" y="736" width="576" height="128" rx="32" fill="#b4e6c2"/>
+  <!-- Keyhole, drawn as a commit node on its history line -->
+  <path d="M512 608V768" stroke="#0f3d22" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="512" cy="608" r="80" fill="#0f3d22"/>
+  <circle cx="512" cy="608" r="34" fill="#ffc85c"/>
+</svg>
