@@ -4,4 +4,6 @@
 /src-tauri/gen
 *.db-journal
 *.lock
+# Cargo.lock is tracked so release builds are reproducible (see AGENTS.md)
+!/Cargo.lock
 test-results/

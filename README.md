@@ -57,9 +57,19 @@ git lfs install
 
 ## Installation
 
-### Option 1: Pre-built Binary (Recommended)
+### Option 1: Pre-built Packages (Recommended)
 
-Download the latest release from the repository's releases page and run the executable.
+Download the right file for your platform from the
+[releases page](https://github.com/GennrichJ/Git-LFS-Locks-Manager/releases):
+
+- **Linux**: the `.AppImage` (runs on any distro), or the `.deb` / `.rpm` for your
+  package manager, or the raw `tar.gz` (just the executable; needs GTK3 and
+  WebKit2GTK, see below)
+- **Windows**: the `*-setup.exe` installer, or the raw `zip` for a portable,
+  no-install build
+- **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
+  Applications. The app is unsigned: on first launch, right-click it and choose
+  Open
 
 ### Option 2: Build from Source
 
@@ -68,20 +78,22 @@ Download the latest release from the repository's releases page and run the exec
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Clone and build
-git clone <repository-url>
-cd git-lfs-lock-manager
-cargo tauri build --release
+git clone https://github.com/GennrichJ/Git-LFS-Locks-Manager.git
+cd Git-LFS-Locks-Manager
+git lfs pull        # fetch the app icons
+cargo build --release
 ```
 
-The built executable will be in `src-tauri/target/release/` (or `src-tauri/target/release/bundle/` depending on your platform).
+The built executable will be in `target/release/git_lfs_lock_manager` (`git_lfs_lock_manager.exe` on Windows).
 
 ### Option 3: Development Mode
 
 ```bash
-cargo tauri dev
+cargo run --release
 ```
 
-This launches the app with hot-reload for the frontend.
+This launches the app from source. There is no frontend build step — after
+editing files in `frontend/`, restart the app to see your changes.
 
 ## Usage
 
@@ -101,22 +113,29 @@ This launches the app with hot-reload for the frontend.
 | `/` | Focus search bar |
 | `Esc` | Clear search / Close modal |
 
-## Building for Distribution
+## Releases
 
-### Windows
-```bash
-cargo tauri build --release
-```
-Output: `src-tauri/target/release/bundle/nsis/` (installer) and `src-tauri/target/release/` (standalone .exe)
+Releases are tagged `vX.Y.Z` and cut from `main` using `scripts/release.sh`:
 
-### Linux
 ```bash
-cargo tauri build --release
+scripts/release.sh patch    # 1.2.3 -> 1.2.4
+scripts/release.sh minor    # 1.2.3 -> 1.3.0
+scripts/release.sh major    # 1.2.3 -> 2.0.0
+scripts/release.sh 1.2.3    # explicit version
+scripts/release.sh current  # first release only: tag the existing version
 ```
-Output: `src-tauri/target/release/bundle/appimage/` and `src-tauri/target/release/bundle/rpm/` or `deb/`
 
-### macOS
-```bash
-cargo tauri build --release
-```
-Output: `src-tauri/target/release/bundle/dmg/`
+The version's single source of truth is the root `Cargo.toml`
+(`[workspace.package]`); `src-tauri` inherits it and `tauri.conf.json` picks it
+up automatically. The script bumps the version, commits, tags `vX.Y.Z` and
+pushes; the tag triggers the [Release workflow](.github/workflows/release.yml),
+which builds all three platforms and publishes a GitHub release with:
+
+- **Linux**: `.AppImage`, `.deb`, `.rpm`, and a raw `tar.gz` of the executable
+- **Windows**: NSIS `*-setup.exe` installer and a raw `zip` of the executable
+- **macOS (Apple Silicon)**: `.dmg` (unsigned — right-click → Open on first launch)
+
+The raw archives contain the executable plus `LICENSE` and this README.
+Release notes are generated automatically. To build bundles locally instead,
+run `npx --yes @tauri-apps/cli@2 build --bundles deb,rpm,appimage`
+(needs the Linux dependencies above).

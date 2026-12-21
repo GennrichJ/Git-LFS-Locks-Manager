@@ -1,6 +1,6 @@
 [package]
 name = "git-lfs-lock-manager"
-version = "1.0.0"
+version.workspace = true
 edition = "2021"
 rust-version = "1.77"
 license = "MIT"
