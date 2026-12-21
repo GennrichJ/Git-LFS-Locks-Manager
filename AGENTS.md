@@ -27,7 +27,7 @@
 - `state.repoPath` stores user-selected repo path (set when user types path + Enter or picks a folder); if unset, `loadGitInfo()` fills it with the auto-detected repo
 - `tauriInvoke()` injects `repoPath` (Tauri maps it to the Rust `repo_path` argument) into every backend call when `state.repoPath` is set
 - Backend fallback chain: `repo_path` arg → `SELECTED_REPO_PATH` static (currently never set) → `std::env::current_dir()`
-- `#repo-path-input` is hidden by default; it only appears when repo detection or the folder picker fails
+- `#repo-path-input` is always visible in the header; it receives focus when repo detection or the folder picker fails
 
 ## Linux dependencies
 Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`

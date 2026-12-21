@@ -14,14 +14,13 @@ test.describe('Folder Picker', () => {
     await expect(btn).toBeVisible();
   });
 
-  test('repo path input is hidden by default', async ({ page }) => {
+  test('repo path input is visible by default', async ({ page }) => {
     const input = page.locator('#repo-path-input');
-    await expect(input).not.toBeVisible();
+    await expect(input).toBeVisible();
   });
 
   test('clicking folder button opens dialog and uses selected path', async ({ page }) => {
     const input = page.locator('#repo-path-input');
-    await expect(input).not.toBeVisible();
 
     // Click the folder button - this triggers the dialog
     page.locator('#open-folder-btn').click();
@@ -33,11 +32,12 @@ test.describe('Folder Picker', () => {
     // The status bar should show the repo path
     await expect(page.locator('#status-bar')).toBeVisible();
     await expect(page.locator('#repo-path')).toContainText('other-repo');
+    await expect(input).toHaveValue('/home/user/projects/other-repo');
   });
 
   test('dialog cancel (null) does not change state', async ({ page }) => {
     const input = page.locator('#repo-path-input');
-    await expect(input).not.toBeVisible();
+    await expect(input).toHaveValue('');
 
     page.locator('#open-folder-btn').click();
 
@@ -45,8 +45,10 @@ test.describe('Folder Picker', () => {
     await page.waitForFunction(() => (window as any)._dialogResolve !== undefined);
     await page.evaluate(() => (window as any)._dialogResolve(null));
 
-    // Input should still be hidden, no error state
-    await expect(input).not.toBeVisible();
+    // Input and current repo should be unchanged, no error state
+    await expect(input).toHaveValue('');
+    await expect(page.locator('#repo-path')).toContainText('my-ml-model');
+    await expect(page.locator('#error-state')).toBeHidden();
   });
 
   test('dialog error falls back to text input', async ({ page }) => {
@@ -66,11 +68,11 @@ test.describe('Folder Picker', () => {
     await page.waitForSelector('#locks-list');
 
     const input = page.locator('#repo-path-input');
-    await expect(input).not.toBeVisible();
+    await expect(input).not.toBeFocused();
 
     await page.locator('#open-folder-btn').click();
 
-    // Should fall back to showing the text input
-    await expect(input).toBeVisible();
+    // Should fall back to focusing the text input
+    await expect(input).toBeFocused();
   });
 });

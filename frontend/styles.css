@@ -163,11 +163,6 @@ header h1 {
     width: 300px;
     outline: none;
     transition: border-color 0.15s;
-    display: none;
-}
-
-.repo-path-input.visible {
-    display: inline-block;
 }
 
 .repo-path-input:focus {

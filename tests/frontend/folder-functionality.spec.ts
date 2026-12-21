@@ -22,7 +22,7 @@ test.describe('Folder Picker - Functionality', () => {
     await input.fill('/home/user/projects/other-repo');
     await input.press('Enter');
 
-    await expect(input).not.toBeVisible();
+    await expect(input).toBeVisible();
     await expect(page.locator('#repo-path')).toContainText('other-repo');
 
     // Switch to All Locks tab to see all locks from the new repo

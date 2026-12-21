@@ -18,7 +18,7 @@ test.describe('Folder Picker - Input Persistence', () => {
     await input.fill(newPath);
     await input.press('Enter');
 
-    await expect(input).not.toBeVisible();
+    await expect(input).toHaveValue(newPath);
     await expect(page.locator('#repo-path')).toContainText('other-repo');
 
     // Click folder button again - input should still show the path we entered

@@ -950,7 +950,6 @@ async function loadGitInfo(overwriteInput = false) {
         dom.repoPath.textContent = '';
         dom.remotePlatform.classList.add('hidden');
         dom.remoteUrl.textContent = '';
-        dom.repoPathInput.classList.add('visible');
         dom.repoPathInput.focus();
     }
 }
@@ -1135,14 +1134,12 @@ if (dom.openFolderBtn) {
             if (selected && !selected.startsWith('null')) {
                 state.repoPath = selected;
                 dom.repoPathInput.value = selected;
-                dom.repoPathInput.classList.remove('visible');
                 dom.statusBar.classList.add('hidden');
                 await loadGitInfo(true);
                 await refreshLocks();
             }
         } catch (err) {
             console.error('[FolderPicker] Error:', err);
-            dom.repoPathInput.classList.add('visible');
             dom.repoPathInput.focus();
         }
     });
@@ -1155,7 +1152,6 @@ if (dom.repoPathInput) {
             const path = dom.repoPathInput.value.trim();
             if (path) {
                 state.repoPath = path;
-                dom.repoPathInput.classList.remove('visible');
                 dom.statusBar.classList.add('hidden');
                 await loadGitInfo(true);
                 await refreshLocks();

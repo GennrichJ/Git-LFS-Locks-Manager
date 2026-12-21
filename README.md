@@ -100,7 +100,7 @@ editing files in `frontend/`, restart the app to see your changes.
 ## Usage
 
 1. Open the app from any Git repository directory (it will auto-detect)
-2. If the app doesn't detect your repository, click the folder button and pick the repository folder. If detection or the picker fails, a text box appears where you can enter the path instead
+2. If the app doesn't detect your repository, click the folder button and pick the repository folder, or type its path in the box next to the button and press Enter
 3. The app automatically finds your repository's LFS locks
 4. Use the tabs to switch between "My Locks" and "All Locks"
 5. Search to find specific files
