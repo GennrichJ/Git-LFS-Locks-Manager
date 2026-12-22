@@ -69,13 +69,13 @@ test.describe('Tab Switching', () => {
 
   test('switching tabs preserves search filter', async ({ page }) => {
     const input = page.locator('#search-input');
-    await input.fill('model_');
+    await input.fill('model');
 
     await page.locator('#tab-all-lock').click();
     await page.waitForSelector('#locks-list');
 
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(2);
+    await expect(visibleCards).toHaveCount(4);
   });
 
   test('lock card shows correct owner on My Locks tab', async ({ page }) => {

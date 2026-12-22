@@ -79,6 +79,7 @@ const dom = {
     confirmModal: document.getElementById('confirm-modal'),
     confirmTitle: document.getElementById('confirm-title'),
     confirmMessage: document.getElementById('confirm-message'),
+    confirmLocks: document.getElementById('confirm-locks'),
     confirmOk: document.getElementById('confirm-ok'),
     confirmCancel: document.getElementById('confirm-cancel'),
     modalClose: document.getElementById('modal-close'),
@@ -142,13 +143,30 @@ function showToast(message, type = 'info', duration = 3500) {
 
 let confirmCallback = null;
 
-function showConfirm(title, message) {
+// Pass `force` when other people's locks are affected: it relabels the confirm
+// button and focuses Cancel, so a stray Enter is harmless. `locks` are listed
+// with their owners below the message.
+function showConfirm(title, message, { force = false, locks = [] } = {}) {
     return new Promise((resolve) => {
         dom.confirmTitle.textContent = title;
         dom.confirmMessage.textContent = message;
+        dom.confirmOk.textContent = force ? 'Force Unlock' : 'Confirm';
+        dom.confirmLocks.classList.toggle('hidden', locks.length === 0);
+        dom.confirmLocks.replaceChildren(...locks.map((lock) => {
+            const item = document.createElement('li');
+            const path = document.createElement('span');
+            path.className = 'confirm-lock-path';
+            path.textContent = lock.path;
+            const owner = document.createElement('span');
+            owner.className = 'confirm-lock-owner';
+            owner.textContent = isLockOwned(lock) ? 'You' : lock.owner.name;
+            item.append(path, owner);
+            return item;
+        }));
         dom.confirmModal.classList.remove('hidden');
+        dom.confirmLocks.scrollTop = 0;
         confirmCallback = resolve;
-        dom.confirmOk.focus();
+        (force ? dom.confirmCancel : dom.confirmOk).focus();
     });
 }
 
@@ -257,11 +275,9 @@ function getFilteredLocks() {
     }
 
     // Filter by search query
-    if (state.searchQuery.trim()) {
-        const query = state.searchQuery.trim().toLowerCase();
-        locks = locks.filter((lock) => {
-            return fuzzyMatch(lock, query);
-        });
+    const terms = searchTerms(state.searchQuery);
+    if (terms.length > 0) {
+        locks = locks.filter((lock) => matchesSearch(lock, terms));
     }
 
     // Sort
@@ -285,118 +301,16 @@ function getFilteredLocks() {
     return locks;
 }
 
-function fuzzyMatch(lock, query) {
-    const q = query.toLowerCase().trim();
-    const fields = [
-        lock.path.toLowerCase(),
-        lock.owner.name.toLowerCase(),
-        lock.owner.email.toLowerCase(),
-        lock.id.toLowerCase(),
-    ];
-
-    // For queries with colon (like "sha256:d4"), only match against ID field
-    // since the colon indicates a prefix-style ID search
-    const idOnlyFields = [lock.id.toLowerCase()];
-    const hasColon = q.includes(':');
-
-    // Direct substring match first for exact matches
-    const checkFields = hasColon ? idOnlyFields : fields;
-    for (const field of checkFields) {
-        if (field.includes(q)) return 1.0;
-    }
-
-    // For colon-containing queries (like "sha256:d4"), only use direct substring
-    // matching since fuzzy matching is too permissive for hash-like strings
-    if (hasColon) return 0;
-
-    // Tokenize the query by spaces
-    const tokens = q.split(/\s+/).filter(t => t.length > 0);
-
-    if (tokens.length === 1) {
-        // Single token: check each field individually and take the best
-        const searchFields = hasColon ? idOnlyFields : fields;
-        let bestScore = 0;
-        for (const field of searchFields) {
-            const score = singleCharFuzzy(q, field);
-            if (score > bestScore) {
-                bestScore = score;
-            }
-        }
-        return bestScore;
-    }
-
-    // Multi-token: each token must match at least one field, and all tokens
-    // must contribute to the score. Score per token (best field), then average.
-    const searchFields = hasColon ? idOnlyFields : fields;
-    let tokenScores = [];
-    for (const token of tokens) {
-        let tokenBest = 0;
-        for (const field of searchFields) {
-            const score = singleCharFuzzy(token, field);
-            if (score > tokenBest) {
-                tokenBest = score;
-            }
-        }
-        tokenScores.push(tokenBest);
-    }
-
-    // All tokens must match (score > 0)
-    if (tokenScores.some(s => s === 0)) return 0;
-
-    // Average of best scores per token
-    const avgScore = tokenScores.reduce((a, b) => a + b, 0) / tokenScores.length;
-
-    // Also check if the full query matches as a subsequence in any field
-    let bestFieldScore = 0;
-    for (const field of searchFields) {
-        const score = singleCharFuzzy(q, field);
-        if (score > bestFieldScore) {
-            bestFieldScore = score;
-        }
-    }
-
-    return Math.max(avgScore, bestFieldScore);
+function searchTerms(query) {
+    return query.toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-function singleCharFuzzy(query, text) {
-    if (!query || !text) return 0;
-
-    const q = query.toLowerCase();
-    const t = text.toLowerCase();
-
-    const qChars = q.split('');
-    let lastIdx = -1;
-    let score = 0;
-
-    for (const ch of qChars) {
-        let bestIdx = -1;
-        const start = lastIdx >= 0 ? lastIdx + 1 : 0;
-
-        for (let i = start; i < t.length; i++) {
-            if (t[i] === ch) {
-                bestIdx = i;
-                break;
-            }
-        }
-
-        if (bestIdx < 0) return 0;
-
-        const gap = lastIdx < 0 ? 0 : bestIdx - lastIdx - 1;
-        score += 1.0 / (1.0 + gap);
-        lastIdx = bestIdx;
-    }
-
-    // Bonus for starting at the beginning of the text
-    if (lastIdx >= 0 && qChars[0] === t[0]) {
-        score += 0.5;
-    }
-
-    // Bonus for word boundary (character follows a non-alphanumeric)
-    if (lastIdx >= 0 && lastIdx > 0 && !/[\w]/.test(t[lastIdx - 1]) && /[\w]/.test(t[lastIdx])) {
-        score += 0.3;
-    }
-
-    return score / qChars.length;
+// Every term must appear literally in some field. Deliberately not fuzzy:
+// bulk force unlock acts on whatever matches, so matches must be predictable.
+function matchesSearch(lock, terms) {
+    const fields = [lock.path, lock.owner.name, lock.owner.email, lock.id]
+        .map((field) => field.toLowerCase());
+    return terms.every((term) => fields.some((field) => field.includes(term)));
 }
 
 // ─── Render ────────────────────────────────────────────────────────
@@ -521,10 +435,7 @@ function renderLockList(locks) {
         const ageWarning = ageDays > 7 ? '<span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>' : '';
 
         // Highlight search matches in path
-        let displayPath = escapeHtml(lock.path);
-        if (state.searchQuery.trim()) {
-            displayPath = highlightSearchMatch(displayPath, state.searchQuery.trim());
-        }
+        const displayPath = highlightSearchMatch(lock.path, searchTerms(state.searchQuery));
 
         // Owner display
         const ownerDisplay = lock.owner.email
@@ -604,18 +515,15 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-function highlightSearchMatch(html, query) {
-    if (!query) return html;
-    // Simple approach: just highlight the search terms
-    const terms = query.split(/\s+/).filter(t => t.length > 0);
-    let result = html;
-
-    for (const term of terms) {
-        const regex = new RegExp(`(${escapeRegex(term)})`, 'gi');
-        result = result.replace(regex, '<mark>$1</mark>');
-    }
-
-    return result;
+// Returns escaped HTML with the matching parts of `text` marked. Matches are
+// found before escaping so that terms never hit entities or tags.
+function highlightSearchMatch(text, terms) {
+    if (terms.length === 0) return escapeHtml(text);
+    const regex = new RegExp(`(${terms.map(escapeRegex).join('|')})`, 'gi');
+    // Splitting on a capture group puts the matches at the odd indexes
+    return text.split(regex)
+        .map((part, i) => i % 2 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part))
+        .join('');
 }
 
 function escapeRegex(string) {
@@ -802,7 +710,11 @@ async function handleUnlock(id, path = '', force = false) {
     disableAllUnlockButtons();
     try {
         const title = force ? 'Force Unlock File' : 'Unlock File';
-        if (!await showConfirm(title, 'Are you sure you want to unlock this file? Once unlocked, others will be able to edit it too.')) {
+        const owner = state.allLocks.find((lock) => lock.id === id)?.owner.name || 'someone else';
+        const message = force
+            ? `Are you sure you want to force unlock "${path}"? It is locked by ${owner}, who may have work in progress.`
+            : 'Are you sure you want to unlock this file? Once unlocked, others will be able to edit it too.';
+        if (!await showConfirm(title, message, { force })) {
             return;
         }
 
@@ -858,9 +770,14 @@ async function handleUnlockAllVisible() {
     disableAllUnlockButtons();
     try {
         const count = visibleLocks.length;
+        const others = visibleLocks.filter((lock) => !isLockOwned(lock)).length;
+        const warning = others > 0
+            ? ` ${others} belong${others === 1 ? 's' : ''} to other people, who may have work in progress, and will be force unlocked.`
+            : '';
         if (!await showConfirm(
             'Unlock All Visible Locks',
-            `You are about to unlock ${count} visible lock${count === 1 ? '' : 's'}. Only locks matching the current filter will be affected.`
+            `You are about to unlock ${count} visible lock${count === 1 ? '' : 's'}.${warning}`,
+            { force: others > 0, locks: visibleLocks }
         )) {
             return;
         }

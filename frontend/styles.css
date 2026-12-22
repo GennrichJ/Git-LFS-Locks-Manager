@@ -883,6 +883,39 @@ body.operation-in-progress {
     color: var(--text-primary);
 }
 
+#confirm-message {
+    overflow-wrap: anywhere;
+}
+
+.modal-body .confirm-locks {
+    max-height: 220px;
+    overflow-y: auto;
+    margin: 12px 0 0;
+    padding: 4px 12px;
+    list-style: none;
+    font-size: 12px;
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-sm);
+}
+
+.confirm-locks li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.confirm-lock-path {
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+}
+
+.confirm-lock-owner {
+    flex-shrink: 0;
+    max-width: 40%;
+    overflow-wrap: anywhere;
+}
+
 .modal-footer {
     display: flex;
     align-items: center;

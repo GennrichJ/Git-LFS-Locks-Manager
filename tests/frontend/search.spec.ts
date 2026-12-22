@@ -88,8 +88,10 @@ test.describe('Search Functionality', () => {
     await input.fill('model_');
     await page.waitForSelector('.lock-card');
 
+    // Not inference_model.bin, which doesn't contain "model_"
     const visibleCards = page.locator('.lock-card:visible');
-    await expect(visibleCards).toHaveCount(2);
+    await expect(visibleCards).toHaveCount(1);
+    await expect(visibleCards).toContainText('model_v1.bin');
   });
 
   test('search with no results shows empty state', async ({ page }) => {
