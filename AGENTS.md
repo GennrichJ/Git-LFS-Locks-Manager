@@ -34,6 +34,7 @@ Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev
 (See README for full install commands)
 
 ## Gotchas
+- In the AppImage, the launcher changes the working folder and points `LD_LIBRARY_PATH` etc. at bundled libraries; `starting_dir()` and `appimage_env_cleanup()` undo that. Start child processes through `run_with_timeout()` so they get the cleaned environment
 - macOS apps opened from Finder get a minimal PATH; `extend_path()` adds the Homebrew/MacPorts folders so `git lfs` is found
 - `cargo run --release` launches a GUI app — the process CWD may differ from your terminal
 - Playwright's `webServer` config runs `serve` directly with `node`, from `tests/frontend/node_modules/serve/build/main.js`

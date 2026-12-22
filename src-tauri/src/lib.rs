@@ -3,6 +3,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::{ffi::OsString, path::Path};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -127,6 +129,46 @@ pub struct UnlockResult {
 /// Long enough to list many locks or finish a pop-up sign-in.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Environment changes that undo what the AppImage launcher set up for the app.
+/// Its bundled libraries are older than the system's, so git and its helpers can
+/// fail to start with them (`None` means: remove the variable).
+#[cfg(target_os = "linux")]
+fn appimage_env_cleanup(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    appdir: &Path,
+) -> Vec<(OsString, Option<OsString>)> {
+    vars.filter_map(|(name, value)| {
+        if ["APPDIR", "APPIMAGE", "ARGV0", "OWD"].iter().any(|own| name == *own) {
+            return Some((name, None));
+        }
+        let (bundled, kept): (Vec<PathBuf>, Vec<PathBuf>) =
+            std::env::split_paths(&value).partition(|path| path.starts_with(appdir));
+        if bundled.is_empty() {
+            return None;
+        }
+        // Drop empty entries too: they mean "current folder" in search paths
+        let kept: Vec<_> = kept.into_iter().filter(|path| !path.as_os_str().is_empty()).collect();
+        let value = std::env::join_paths(&kept).ok().filter(|_| !kept.is_empty());
+        Some((name, value))
+    })
+    .collect()
+}
+
+/// The folder the app was started from. The AppImage launcher changes to a
+/// folder inside the image, but leaves the original one in the environment.
+fn starting_dir() -> Option<PathBuf> {
+    let current = std::env::current_dir().ok()?;
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPDIR").is_some_and(|appdir| current.starts_with(appdir)) {
+        return ["OWD", "PWD"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .find(|dir| dir.is_dir());
+    }
+    Some(current)
+}
+
 /// Runs a git command without terminal prompts, which nobody could answer, and
 /// kills it if it takes longer than `timeout`.
 fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output, GitLfsError> {
@@ -134,6 +176,15 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output, GitLf
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        for (name, value) in appimage_env_cleanup(std::env::vars_os(), Path::new(&appdir)) {
+            match value {
+                Some(value) => cmd.env(name, value),
+                None => cmd.env_remove(name),
+            };
+        }
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     // Own process group, so that git's children can be killed along with it
@@ -249,8 +300,7 @@ fn check_force_unlock_permission(repo_path: &PathBuf) -> bool {
 fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
     let dir = match cwd {
         Some(d) => d.clone(),
-        None => std::env::current_dir()
-            .ok()
+        None => starting_dir()
             .ok_or(GitLfsError::Other("Failed to determine directory".to_string()))?,
     };
 
@@ -1036,6 +1086,30 @@ mod tests {
         assert!(dir.path().join("started").exists());
         std::thread::sleep(Duration::from_millis(2000));
         assert!(!dir.path().join("finished").exists());
+    }
+
+    // ── AppImage tests ────────────────────────────────────────
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_appimage_env_cleanup() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_x"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib/:/tmp/.mount_x//lib64/:"),
+            ("PATH", "/tmp/.mount_x/usr/bin/:/home/me/bin:/usr/bin"),
+            ("PYTHONHOME", "/tmp/.mount_x/usr/"),
+            ("HOME", "/home/me"),
+            ("SSH_AUTH_SOCK", "/tmp/.mount_xyz/agent"),
+        ];
+        let vars = vars.into_iter().map(|(name, value)| (name.into(), value.into()));
+        let changes = appimage_env_cleanup(vars, Path::new("/tmp/.mount_x"));
+        let expected: Vec<(OsString, Option<OsString>)> = vec![
+            ("APPDIR".into(), None),
+            ("LD_LIBRARY_PATH".into(), None),
+            ("PATH".into(), Some("/home/me/bin:/usr/bin".into())),
+            ("PYTHONHOME".into(), None),
+        ];
+        assert_eq!(changes, expected);
     }
 
     // ── PATH tests ────────────────────────────────────────────

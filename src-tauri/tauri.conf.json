@@ -26,6 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "DeveloperTool",
     "homepage": "https://github.com/GennrichJ/Git-LFS-Locks-Manager",
     "icon": [
       "icons/32x32.png",
