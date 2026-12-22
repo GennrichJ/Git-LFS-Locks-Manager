@@ -1084,6 +1084,7 @@ name = "git-lfs-lock-manager"
 version = "1.0.0"
 dependencies = [
  "chrono",
+ "libc",
  "log",
  "serde",
  "serde_json",

@@ -1,12 +1,20 @@
 use log::{info, warn};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Error, Debug)]
 pub enum GitLfsError {
@@ -20,6 +28,9 @@ pub enum GitLfsError {
     PermissionDenied(String),
     #[error("Network error: {0}")]
     NetworkError(String),
+    // Worded to stay clear of the phrases matched in `unlock_lock`
+    #[error("Git didn't respond within {0} seconds. Make sure the server is reachable and you're signed in.")]
+    Timeout(u64),
     #[error("General error: {0}")]
     Other(String),
 }
@@ -113,18 +124,88 @@ pub struct UnlockResult {
 
 // ─── Git subprocess helpers ────────────────────────────────────────
 
+/// Long enough to list many locks or finish a pop-up sign-in.
+const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Runs a git command without terminal prompts, which nobody could answer, and
+/// kills it if it takes longer than `timeout`.
+fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output, GitLfsError> {
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    // Own process group, so that git's children can be killed along with it
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    let deadline = Instant::now() + timeout;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| GitLfsError::GitCommand(format!("Failed to execute git: {}", e)))?;
+    // Drain the pipes while waiting: git blocks once one is full
+    let stdout = read_in_background(child.stdout.take());
+    let stderr = read_in_background(child.stderr.take());
+
+    let finished = (|| {
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        let stdout = stdout.recv_timeout(remaining()).ok()?;
+        let stderr = stderr.recv_timeout(remaining()).ok()?;
+        loop {
+            if let Some(status) = child.try_wait().ok()? {
+                return Some(Output { status, stdout, stderr });
+            }
+            if remaining().is_zero() {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    })();
+
+    finished.ok_or_else(|| {
+        kill_tree(&mut child);
+        GitLfsError::Timeout(timeout.as_secs())
+    })
+}
+
+fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        let _ = sender.send(bytes);
+    });
+    receiver
+}
+
+/// Kills a process started by `run_with_timeout` together with its children;
+/// git does its network work in helpers such as git-lfs.
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    // SAFETY: plain syscall. The child hasn't been reaped, so its ID, which is
+    // also its process group ID, can't have been reused.
+    unsafe {
+        libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> {
     let mut cmd = Command::new("git");
     cmd.args(args);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-
-    let output = cmd.output().map_err(|e| {
-        GitLfsError::GitCommand(format!("Failed to execute git: {}", e))
-    })?;
+    let output = run_with_timeout(cmd, GIT_TIMEOUT)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -160,33 +241,9 @@ fn check_force_unlock_permission(repo_path: &PathBuf) -> bool {
         permission_ref.as_str(),
     ])
     .current_dir(repo_path)
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GCM_INTERACTIVE", "Never")
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::null())
-    .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    .env("GCM_INTERACTIVE", "Never");
 
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(_) => return false,
-    };
-    let started_at = std::time::Instant::now();
-
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if started_at.elapsed() < std::time::Duration::from_secs(8) => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+    run_with_timeout(cmd, Duration::from_secs(8)).is_ok_and(|output| output.status.success())
 }
 
 fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
@@ -349,12 +406,17 @@ fn owner_matches(owner: &Owner, user_name: Option<&str>, user_email: Option<&str
 /// failed (server down, or verification unsupported or forbidden). So an empty
 /// result is double-checked in text mode, which does report errors.
 fn list_locks(repo_path: &PathBuf) -> Result<Vec<Lock>, GitLfsError> {
-    if let Ok(output) = run_git(&["lfs", "locks", "--verify", "--json"], Some(repo_path)) {
-        if let Ok(locks) = parse_verified_locks(&output) {
-            if !locks.is_empty() {
-                return Ok(locks);
+    match run_git(&["lfs", "locks", "--verify", "--json"], Some(repo_path)) {
+        Ok(output) => {
+            if let Ok(locks) = parse_verified_locks(&output) {
+                if !locks.is_empty() {
+                    return Ok(locks);
+                }
             }
         }
+        // Asking again would only double the wait
+        Err(e @ GitLfsError::Timeout(_)) => return Err(e),
+        Err(_) => {}
     }
 
     let text = run_git(&["lfs", "locks", "--limit=1"], Some(repo_path))?;
@@ -936,6 +998,46 @@ mod tests {
         assert_eq!(lock2.age_text(), "2 days"); // plural
     }
 
+    // ── Timeout tests ─────────────────────────────────────────
+
+    /// A git command that runs `script` in a shell child process.
+    fn git_running(script: &str, dir: &std::path::Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.arg("-c").arg(format!("alias.x=!{script}")).arg("x").current_dir(dir);
+        cmd
+    }
+
+    #[test]
+    fn test_run_with_timeout_returns_large_output() {
+        let dir = tempfile::tempdir().unwrap();
+        // More than a pipe buffer, which would block git if it weren't drained
+        let cmd = git_running("head -c 300000 /dev/zero", dir.path());
+        let output = run_with_timeout(cmd, Duration::from_secs(20)).unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout.len(), 300_000);
+    }
+
+    #[test]
+    fn test_run_with_timeout_stops_hanging_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let cmd = git_running("sleep 20", dir.path());
+        let result = run_with_timeout(cmd, Duration::from_millis(500));
+        assert!(matches!(result, Err(GitLfsError::Timeout(_))));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_run_with_timeout_kills_child_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cmd = git_running("touch started; sleep 2; touch finished", dir.path());
+        assert!(run_with_timeout(cmd, Duration::from_secs(1)).is_err());
+        assert!(dir.path().join("started").exists());
+        std::thread::sleep(Duration::from_millis(2000));
+        assert!(!dir.path().join("finished").exists());
+    }
+
     // ── PATH tests ────────────────────────────────────────────
 
     #[cfg(unix)]
@@ -1006,7 +1108,7 @@ mod tests {
     fn repo_with_lfs_server(
         respond: impl Fn(&str) -> (u16, serde_json::Value) + Send + 'static,
     ) -> tempfile::TempDir {
-        use std::io::{BufRead, BufReader, Read, Write};
+        use std::io::{BufRead, BufReader, Write};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
