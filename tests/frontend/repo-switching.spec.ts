@@ -78,9 +78,11 @@ test.describe('Repository switching', () => {
     await expect(page.locator('#error-state')).toBeVisible();
     await expect(page.locator('.lock-card')).toHaveCount(0);
     await expect(page.locator('#unlock-all-btn')).toBeHidden();
+    await expect(page.locator('#status-text')).toHaveText('Could not load locks');
 
     await set(page, '_fail', key, null);
     await page.locator('#refresh-btn').click();
+    await expect(page.locator('#status-text')).toHaveText('LFS locks active');
     await expect(page.locator('.lock-card')).toHaveCount(4);
     await expect(page.locator('#error-state')).toBeHidden();
   });

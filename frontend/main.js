@@ -222,6 +222,11 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Status Bar ────────────────────────────────────────────────────
 
+function showLockStatus(available) {
+    dom.statusIcon.textContent = available ? '✅' : '⚠️';
+    dom.statusText.textContent = available ? 'LFS locks active' : 'Could not load locks';
+}
+
 function updateStatusBar(info) {
     state.gitInfo = info;
     dom.statusBar.classList.remove('hidden');
@@ -235,15 +240,7 @@ function updateStatusBar(info) {
         return;
     }
 
-    dom.statusIcon.textContent = '✅';
-
-    if (info.lfs_server_reachable) {
-        dom.statusText.textContent = 'LFS locks active';
-        dom.statusIcon.textContent = '✅';
-    } else {
-        dom.statusText.textContent = 'LFS active — server unreachable';
-        dom.statusIcon.textContent = '⚠️';
-    }
+    showLockStatus(true);
 
     dom.repoPath.textContent = info.repo_path.split('/').pop() || info.repo_path;
 
@@ -898,6 +895,7 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
         state.loading = false;
         render();
         updateRefreshTime();
+        if (state.gitInfo?.lfs_initialized) showLockStatus(true);
         if (showToastMsg) {
             showToast('Locks refreshed', 'success', 2000);
         }
@@ -926,6 +924,7 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
             return;
         }
 
+        showLockStatus(false);
         const msg = err.message || err.toString();
         if (msg.includes('not found') || msg.includes('no such')) {
             showError('Server Unreachable',

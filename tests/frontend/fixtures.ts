@@ -27,7 +27,6 @@ export interface GitInfo {
   git_user_name: string | null;
   git_user_email: string | null;
   lfs_initialized: boolean;
-  lfs_server_reachable: boolean | null;
   can_force_unlock: boolean;
 }
 
@@ -56,7 +55,6 @@ export const MOCK_GIT_INFO: GitInfo = {
   git_user_name: 'Alice Chen',
   git_user_email: 'alice@devteam.com',
   lfs_initialized: true,
-  lfs_server_reachable: true,
   can_force_unlock: true,
 };
 
@@ -70,7 +68,6 @@ export const MOCK_GIT_INFO_2: GitInfo = {
   git_user_name: 'Alice Chen',
   git_user_email: 'alice@devteam.com',
   lfs_initialized: true,
-  lfs_server_reachable: true,
   can_force_unlock: true,
 };
 
@@ -252,7 +249,6 @@ function generateMockTauriScript(): string {
             git_user_name: null,
             git_user_email: null,
             lfs_initialized: false,
-            lfs_server_reachable: false,
             error_message: 'not a git repository',
           };
         }
