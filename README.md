@@ -70,7 +70,8 @@ Download the right file for your platform from the
   and Git LFS), or the `.AppImage`, or the raw `tar.gz` (just the executable;
   needs GTK3 and WebKit2GTK installed)
 - **Windows**: the `*-setup.exe` installer, or the raw `zip` for a portable,
-  no-install build
+  no-install build. The app isn't code-signed, so Windows may show a security
+  warning. Click **More info**, then **Run anyway**
 - **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
   Applications. The app isn't notarized by Apple, so macOS blocks it the first
   time. Try to open it once, then go to System Settings → Privacy & Security,
