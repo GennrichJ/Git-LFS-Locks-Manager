@@ -27,6 +27,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - Git and Git LFS installed
 
 ### Linux
+- glibc 2.35 or later for the pre-built packages (Ubuntu 22.04, Debian 12, or newer)
 - GTK3 and WebKit2GTK installed (see below)
 - Git and Git LFS installed
 
@@ -64,9 +65,9 @@ git lfs install
 Download the right file for your platform from the
 [releases page](https://github.com/GennrichJ/Git-LFS-Locks-Manager/releases):
 
-- **Linux**: the `.AppImage` (runs on any distro), or the `.deb` / `.rpm` for your
-  package manager, or the raw `tar.gz` (just the executable; needs GTK3 and
-  WebKit2GTK installed)
+- **Linux**: the `.deb` / `.rpm` for your package manager (these also install Git
+  and Git LFS), or the `.AppImage`, or the raw `tar.gz` (just the executable;
+  needs GTK3 and WebKit2GTK installed)
 - **Windows**: the `*-setup.exe` installer, or the raw `zip` for a portable,
   no-install build
 - **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
