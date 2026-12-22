@@ -595,6 +595,53 @@ fn build_unlock_args(id: &str, force: bool) -> Vec<&str> {
     args
 }
 
+/// Checks whether the server still has a lock. Uses text mode because git-lfs
+/// hides request failures in JSON mode (see `list_locks`).
+fn lock_exists(repo_path: &PathBuf, id: &str) -> Result<bool, GitLfsError> {
+    let id_arg = format!("--id={}", id);
+    let output = run_git(&["lfs", "locks", &id_arg], Some(repo_path))?;
+    // Each line is "<path>\t<owner>\tID:<id>"
+    Ok(output
+        .lines()
+        .filter_map(|line| line.rsplit_once("ID:"))
+        .any(|(_, found)| found.trim() == id))
+}
+
+/// Unlocks a file, returning whether the lock is gone and a message for the user.
+fn unlock_lock(repo_path: &PathBuf, id: &str, force: bool) -> (bool, String) {
+    let cmd_args = build_unlock_args(id, force);
+    info!("Unlocking lock {} with: {:?}", id, cmd_args);
+    let err_str = match run_git(&cmd_args, Some(repo_path)) {
+        Ok(stdout) => {
+            info!("Lock {} unlocked successfully: {}", id, stdout.trim());
+            let short_id = id.chars().take(12).collect::<String>();
+            return (true, format!("Successfully unlocked: {}", short_id));
+        }
+        Err(e) => e.to_string(),
+    };
+    warn!("Lock {} unlock failed: {}", id, err_str);
+
+    // Someone else may have released the lock first, but the same wording also
+    // covers real failures such as "Repository not found", so ask the server.
+    let maybe_released = err_str.contains("already") || err_str.contains("not found");
+    if maybe_released && matches!(lock_exists(repo_path, id), Ok(false)) {
+        return (true, "Lock was already released.".to_string());
+    }
+
+    let message = if err_str.contains("permission") || err_str.contains("403") {
+        if force {
+            "Permission denied. You do not have permission to force unlock this file.".to_string()
+        } else {
+            "Permission denied. You can only unlock files you own.".to_string()
+        }
+    } else if err_str.contains("network") || err_str.contains("connection") {
+        "Network error. Check your internet connection and try again.".to_string()
+    } else {
+        format!("Failed to unlock: {}", err_str)
+    };
+    (false, message)
+}
+
 #[tauri::command]
 async fn unlock_file(
     id: String,
@@ -612,50 +659,17 @@ async fn unlock_file(
     let lock_id = id.clone();
     // Run the git subprocess on the blocking pool so concurrent bulk unlocks
     // don't occupy (and starve) Tauri's async runtime threads.
-    let output = tauri::async_runtime::spawn_blocking(move || {
-        let cmd_args = build_unlock_args(&id, force);
-        info!("Unlocking lock {} with: {:?}", id, cmd_args);
-        run_git(&cmd_args, Some(&repo_path))
-    })
-    .await
-    .map_err(|e| format!("Unlock task failed: {}", e))?;
+    let (success, message) =
+        tauri::async_runtime::spawn_blocking(move || unlock_lock(&repo_path, &id, force))
+            .await
+            .map_err(|e| format!("Unlock task failed: {}", e))?;
 
-    match output {
-        Ok(ref stdout) => {
-            info!("Lock {} unlocked successfully: {}", lock_id, stdout.trim());
-            Ok(UnlockResult {
-                success: true,
-                message: format!("Successfully unlocked: {}", lock_id.chars().take(12).collect::<String>()),
-                lock_id,
-                path: path.unwrap_or_default(),
-            })
-        }
-        Err(e) => {
-            let err_str = e.to_string();
-            warn!("Lock {} unlock failed: {}", lock_id, err_str);
-            let (success, message) = if err_str.contains("already") || err_str.contains("not found") {
-                (true, "Lock was already released.".to_string())
-            } else if err_str.contains("permission") || err_str.contains("403") {
-                let message = if force {
-                    "Permission denied. You do not have permission to force unlock this file."
-                } else {
-                    "Permission denied. You can only unlock files you own."
-                };
-                (false, message.to_string())
-            } else if err_str.contains("network") || err_str.contains("connection") {
-                (false, "Network error. Check your internet connection and try again."
-                    .to_string())
-            } else {
-                (false, format!("Failed to unlock: {}", err_str))
-            };
-            Ok(UnlockResult {
-                success,
-                message,
-                lock_id,
-                path: path.unwrap_or_default(),
-            })
-        }
-    }
+    Ok(UnlockResult {
+        success,
+        message,
+        lock_id,
+        path: path.unwrap_or_default(),
+    })
 }
 
 #[tauri::command]
@@ -1251,18 +1265,16 @@ mod tests {
         assert!(!owner_matches(&owner, None, Some("")));
     }
 
-    /// Serves a minimal LFS locking API and returns a repo configured to use it.
-    /// The lock owner is an account name that differs from the repo's user.name
-    /// unless `owner` says otherwise.
-    fn repo_with_lfs_server(verify_status: u16, owner: &str) -> tempfile::TempDir {
+    /// Serves HTTP with `respond`, which maps a request line such as
+    /// "GET /locks HTTP/1.1" to a status and JSON body, and returns a repo that
+    /// uses it as its LFS server.
+    fn repo_with_lfs_server(
+        respond: impl Fn(&str) -> (u16, serde_json::Value) + Send + 'static,
+    ) -> tempfile::TempDir {
         use std::io::{BufRead, BufReader, Read, Write};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let lock = json!({
-            "id": "1", "path": "a.bin", "locked_at": "2024-01-15T10:30:00Z",
-            "owner": { "name": owner }
-        });
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
@@ -1283,13 +1295,7 @@ mod tests {
                 }
                 reader.read_exact(&mut vec![0; content_length]).unwrap();
 
-                let (status, body) = if !request.starts_with("POST") {
-                    (200, json!({ "locks": [lock] }))
-                } else if verify_status == 200 {
-                    (200, json!({ "ours": [lock], "theirs": [] }))
-                } else {
-                    (verify_status, json!({ "message": "unavailable" }))
-                };
+                let (status, body) = respond(&request);
                 let body = body.to_string();
                 write!(
                     stream,
@@ -1301,6 +1307,68 @@ mod tests {
             }
         });
         repo_with_lfs_url(&url)
+    }
+
+    /// A repo with one lock held by `owner`, on a server that answers ownership
+    /// verification with `verify_status`.
+    fn repo_with_lock(verify_status: u16, owner: &str) -> tempfile::TempDir {
+        let lock = json!({
+            "id": "1", "path": "a.bin", "locked_at": "2024-01-15T10:30:00Z",
+            "owner": { "name": owner }
+        });
+        repo_with_lfs_server(move |request| {
+            if !request.starts_with("POST") {
+                (200, json!({ "locks": [lock] }))
+            } else if verify_status == 200 {
+                (200, json!({ "ours": [lock], "theirs": [] }))
+            } else {
+                (verify_status, json!({ "message": "unavailable" }))
+            }
+        })
+    }
+
+    /// A repo whose server answers every unlock with 404 `message`, and lock
+    /// lookups with `lookup`.
+    fn repo_with_failing_unlock(
+        message: &'static str,
+        lookup: (u16, serde_json::Value),
+    ) -> tempfile::TempDir {
+        repo_with_lfs_server(move |request| {
+            if request.contains("/unlock") {
+                (404, json!({ "message": message }))
+            } else {
+                lookup.clone()
+            }
+        })
+    }
+
+    #[test]
+    fn test_unlock_succeeds_when_lock_already_released() {
+        let repo = repo_with_failing_unlock("Lock not found", (200, json!({ "locks": [] })));
+        let (success, message) = unlock_lock(&repo.path().to_path_buf(), "1", true);
+        assert!(success, "{message}");
+        assert_eq!(message, "Lock was already released.");
+    }
+
+    #[test]
+    fn test_unlock_fails_when_repository_not_found() {
+        let not_found = json!({ "message": "Repository not found" });
+        let repo = repo_with_failing_unlock("Repository not found", (404, not_found));
+        let (success, message) = unlock_lock(&repo.path().to_path_buf(), "1", true);
+        assert!(!success);
+        assert!(message.contains("Repository not found"), "{message}");
+    }
+
+    #[test]
+    fn test_unlock_fails_when_lock_still_exists() {
+        let lock = json!({
+            "id": "1", "path": "a.bin", "locked_at": "2024-01-15T10:30:00Z",
+            "owner": { "name": "bob" }
+        });
+        let repo = repo_with_failing_unlock("User not found", (200, json!({ "locks": [lock] })));
+        let (success, message) = unlock_lock(&repo.path().to_path_buf(), "1", true);
+        assert!(!success);
+        assert!(message.contains("User not found"), "{message}");
     }
 
     fn repo_with_lfs_url(url: &str) -> tempfile::TempDir {
@@ -1319,7 +1387,7 @@ mod tests {
 
     #[test]
     fn test_list_locks_uses_server_verified_ownership() {
-        let repo = repo_with_lfs_server(200, "octo-user");
+        let repo = repo_with_lock(200, "octo-user");
         let locks = list_locks(&repo.path().to_path_buf()).unwrap();
         assert_eq!(locks.len(), 1);
         assert!(locks[0].owned);
@@ -1328,12 +1396,12 @@ mod tests {
     #[test]
     fn test_list_locks_falls_back_when_verify_unavailable() {
         for status in [403, 404, 501] {
-            let repo = repo_with_lfs_server(status, "octo user");
+            let repo = repo_with_lock(status, "octo user");
             let locks = list_locks(&repo.path().to_path_buf()).unwrap();
             assert_eq!(locks.len(), 1, "status {status}");
             assert!(locks[0].owned, "status {status}");
 
-            let repo = repo_with_lfs_server(status, "bob");
+            let repo = repo_with_lock(status, "bob");
             let locks = list_locks(&repo.path().to_path_buf()).unwrap();
             assert_eq!(locks.len(), 1, "status {status}");
             assert!(!locks[0].owned, "status {status}");
