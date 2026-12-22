@@ -229,6 +229,28 @@
             </div>
         </div>
 
+        <!-- Failed Unlocks Modal -->
+        <div id="results-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="results-title">
+            <div class="modal">
+                <div class="modal-header">
+                    <h3 id="results-title">Some Files Are Still Locked</h3>
+                    <button class="modal-close" id="results-close" aria-label="Close">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p id="results-summary"></p>
+                    <ul id="results-list" class="confirm-locks results-list" tabindex="0" aria-label="Failed unlocks"></ul>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" id="results-ok">OK</button>
+                </div>
+            </div>
+        </div>
+
         <!-- Help Modal -->
         <div id="help-modal" class="modal-overlay hidden">
             <div class="modal modal-lg">

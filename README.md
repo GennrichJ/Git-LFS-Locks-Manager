@@ -14,7 +14,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - **Dark & light themes** — Toggle between themes, preference is saved automatically
 - **Copy lock IDs** — One-click copy for sharing lock IDs
 - **Remove Stale Locks** — Bulk-remove your own locks older than 7 days
-- **Per-file unlock results** — See individual success/failure when unlocking multiple files
+- **Per-file unlock results** — See exactly which files could not be unlocked, and why
 - **Platform detection** — Recognizes GitHub, GitLab, Bitbucket, Azure DevOps, and Gitea/Codeberg remotes
 - **Sorting** — Order locks by path, owner, or age
 - **Remembers your repository** — Reopens the last repository you used

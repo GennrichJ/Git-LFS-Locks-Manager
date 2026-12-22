@@ -904,6 +904,13 @@ body.operation-in-progress {
     gap: 16px;
 }
 
+.results-list li {
+    flex-direction: column;
+    gap: 0;
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+}
+
 .confirm-lock-path {
     overflow-wrap: anywhere;
     font-family: var(--font-mono);

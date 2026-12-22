@@ -93,6 +93,11 @@ const dom = {
     unlockProgressCompleted: document.getElementById('unlock-progress-completed'),
     unlockProgressSuccess: document.getElementById('unlock-progress-success'),
     unlockProgressFailed: document.getElementById('unlock-progress-failed'),
+    resultsModal: document.getElementById('results-modal'),
+    resultsSummary: document.getElementById('results-summary'),
+    resultsList: document.getElementById('results-list'),
+    resultsOk: document.getElementById('results-ok'),
+    resultsClose: document.getElementById('results-close'),
     helpModal: document.getElementById('help-modal'),
     helpClose: document.getElementById('help-close'),
     helpBtn: document.getElementById('help-btn'),
@@ -217,6 +222,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         if (!dom.helpModal.classList.contains('hidden')) hideHelp();
         else if (!dom.confirmModal.classList.contains('hidden')) dismissConfirm(false);
+        else hideResults();
     }
 });
 
@@ -654,22 +660,44 @@ async function unlockLocksWithProgress(locks, title, forceForLock = () => false)
     }
 }
 
+// Successes get a passing toast; failures stay in a dialog until dismissed
 function showUnlockResults(results) {
-    const successResults = results.filter(result => result.success);
-    const failedResults = results.filter(result => !result.success);
-    let msg = '';
+    const failed = results.filter((result) => !result.success);
+    const succeeded = results.filter((result) => result.success);
 
-    for (const result of successResults) {
-        msg += `✓ ${result.path || result.message}\n`;
-    }
-    for (const result of failedResults) {
-        msg += `✗ ${result.path ? `${result.path}: ` : ''}${result.message}\n`;
+    if (failed.length === 0) {
+        const files = succeeded.map((result) => `✓ ${result.path || result.message}`);
+        // A long list would cover the window
+        showToast(files.length > 10 ? `✓ Unlocked ${files.length} files` : files.join('\n'), 'success');
+        return;
     }
 
-    if (msg) {
-        showToast(msg.trim(), failedResults.length === 0 ? 'success' : 'error');
-    }
+    dom.resultsSummary.textContent =
+        `${succeeded.length} of ${results.length} unlocked. These could not be unlocked:`;
+    dom.resultsList.replaceChildren(...failed.map((result) => {
+        const item = document.createElement('li');
+        const path = document.createElement('span');
+        path.className = 'confirm-lock-path';
+        path.textContent = result.path;
+        const reason = document.createElement('span');
+        reason.textContent = result.message;
+        item.append(path, reason);
+        return item;
+    }));
+    dom.resultsModal.classList.remove('hidden');
+    dom.resultsList.scrollTop = 0;
+    dom.resultsOk.focus();
 }
+
+function hideResults() {
+    dom.resultsModal.classList.add('hidden');
+}
+
+dom.resultsOk.addEventListener('click', hideResults);
+dom.resultsClose.addEventListener('click', hideResults);
+dom.resultsModal.addEventListener('click', (e) => {
+    if (e.target === dom.resultsModal) hideResults();
+});
 
 // ─── Actions ───────────────────────────────────────────────────────
 
