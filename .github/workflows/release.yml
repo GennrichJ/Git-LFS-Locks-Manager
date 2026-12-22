@@ -23,6 +23,7 @@ jobs:
   build-linux:
     name: Build Linux (AppImage, deb, rpm, tarball)
     needs: test
+    timeout-minutes: 45
     # Binaries need at least the glibc of the system they are built on, so use
     # the oldest supported one. GitHub retires this image on 2027-04-17; to keep
     # supporting older distros after that, build in an ubuntu:22.04 container.
@@ -31,9 +32,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
+        run: scripts/ci-install-packages.sh libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libfuse2
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -63,6 +62,7 @@ jobs:
   build-windows:
     name: Build Windows (NSIS installer, zip)
     needs: test
+    timeout-minutes: 45
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -94,6 +94,7 @@ jobs:
   build-macos:
     name: Build macOS (DMG, Apple Silicon)
     needs: test
+    timeout-minutes: 45
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,6 +116,7 @@ jobs:
   release:
     name: Publish GitHub release
     needs: [build-linux, build-windows, build-macos]
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
