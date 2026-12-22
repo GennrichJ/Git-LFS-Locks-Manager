@@ -844,6 +844,7 @@ async function openRepo(path, { overwriteInput = true } = {}) {
     state.error = null;
     state.loading = true;
     dom.statusBar.classList.add('hidden');
+    dom.refreshTime.textContent = '--';
     render();
 
     await loadGitInfo(overwriteInput);
@@ -1101,8 +1102,6 @@ async function init() {
     await loadGitInfo();
     await refreshLocks(false);
 
-    // Update time display periodically
-    setInterval(updateRefreshTime, 60000);
     console.log('[Init] complete');
 }
 

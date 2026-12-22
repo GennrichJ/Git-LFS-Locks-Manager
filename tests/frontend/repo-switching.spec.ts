@@ -135,3 +135,16 @@ test.describe('Repository switching', () => {
     });
   }
 });
+
+test('"Last refresh" only changes when the locks are refreshed', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-01T10:00:00') });
+  await page.addInitScript(MOCK_TAURI_SCRIPT);
+  await page.goto('/');
+  const time = page.locator('#refresh-time');
+  await expect(time).toHaveText(/10:00/);
+
+  await page.clock.runFor(5 * 60 * 1000);
+  await expect(time).toHaveText(/10:00/);
+  await page.locator('#refresh-btn').click();
+  await expect(time).toHaveText(/10:05/);
+});
