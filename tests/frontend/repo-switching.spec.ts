@@ -85,6 +85,17 @@ test.describe('Repository switching', () => {
     await expect(page.locator('#error-state')).toBeHidden();
   });
 
+  test('a folder that is not a repository is explained', async ({ page }) => {
+    const message = "This folder isn't a Git repository: /tmp/plain";
+    await set(page, '_fail', 'get_git_info:/tmp/plain', message);
+    await set(page, '_fail', 'get_all_locks:/tmp/plain', message);
+    await openRepo(page, '/tmp/plain');
+
+    await expect(page.locator('#error-title')).toHaveText("Can't Open Repository");
+    await expect(page.locator('#error-message')).toHaveText(message);
+    await expect(page.locator('#status-text')).toHaveText(message);
+  });
+
   test('Try Again retries the chosen repo', async ({ page }) => {
     const key = `get_all_locks:${OTHER_REPO}`;
     await set(page, '_fail', key, 'server exploded');

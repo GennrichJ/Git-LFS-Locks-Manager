@@ -938,7 +938,13 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
         state.allLocks = [];
         state.myLocks = [];
 
-        if (!state.gitInfo?.lfs_initialized) {
+        if (!state.gitInfo) {
+            // The backend explains why the folder can't be used
+            showError("Can't Open Repository", err.message || err.toString());
+            return;
+        }
+
+        if (!state.gitInfo.lfs_initialized) {
             const msg = err.message || err.toString();
             if (msg.includes('not found') || msg.includes('no such')) {
                 showError('Repository Not Found',

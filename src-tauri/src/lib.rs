@@ -222,6 +222,33 @@ fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
     Ok(PathBuf::from(path))
 }
 
+/// Resolves the repository to work on: the given path, or the auto-detected one.
+/// Fails with a message for the user if it isn't a usable Git repository;
+/// git-lfs itself runs outside repositories and only fails later, cryptically.
+fn resolve_repo(repo_path: Option<String>) -> Result<PathBuf, String> {
+    let not_a_repo = |e: &GitLfsError| e.to_string().contains("not a git repository");
+
+    let Some(path) = repo_path.map(PathBuf::from) else {
+        return find_git_root(None).map_err(|e| {
+            if not_a_repo(&e) {
+                "Choose a Git repository folder to see its locks.".to_string()
+            } else {
+                e.to_string()
+            }
+        });
+    };
+    if !path.is_dir() {
+        return Err(format!("This folder doesn't exist: {}", path.display()));
+    }
+    match run_git(&["rev-parse", "--git-dir"], Some(&path)) {
+        Ok(_) => Ok(path),
+        Err(e) if not_a_repo(&e) => {
+            Err(format!("This folder isn't a Git repository: {}", path.display()))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn lock_from_json(v: &serde_json::Value, owned: bool) -> Lock {
     let id = v["id"]
         .as_str()
@@ -493,11 +520,7 @@ fn ssh_to_https(url: &str) -> String {
 
 #[tauri::command]
 async fn get_git_info(repo_path: Option<String>) -> Result<GitInfo, String> {
-    let repo_path = if let Some(path) = repo_path {
-        PathBuf::from(path)
-    } else {
-        find_git_root(None).map_err(|e| e.to_string())?
-    };
+    let repo_path = resolve_repo(repo_path)?;
 
     let remote_url = match run_git(
         &["remote", "get-url", "origin"],
@@ -562,11 +585,7 @@ async fn get_git_info(repo_path: Option<String>) -> Result<GitInfo, String> {
 
 #[tauri::command]
 async fn get_all_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
-    let repo_path = if let Some(path) = repo_path {
-        PathBuf::from(path)
-    } else {
-        find_git_root(None).map_err(|e| e.to_string())?
-    };
+    let repo_path = resolve_repo(repo_path)?;
 
     tauri::async_runtime::spawn_blocking(move || list_locks(&repo_path))
         .await
@@ -1124,6 +1143,31 @@ mod tests {
         let dt2 = Utc::now() - chrono::Duration::days(2);
         let lock2 = test_lock("test", "file.bin", dt2);
         assert_eq!(lock2.age_text(), "2 days"); // plural
+    }
+
+    // ── Repository resolution tests ───────────────────────────
+
+    #[test]
+    fn test_resolve_repo_accepts_repo_and_subfolder() {
+        let repo = repo_with_lfs_url("http://127.0.0.1:1");
+        let sub = repo.path().join("assets");
+        std::fs::create_dir(&sub).unwrap();
+        for path in [repo.path(), sub.as_path()] {
+            let given = path.to_string_lossy().to_string();
+            assert_eq!(resolve_repo(Some(given)).unwrap(), path);
+        }
+    }
+
+    #[test]
+    fn test_resolve_repo_explains_unusable_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().to_string_lossy().to_string();
+        let error = resolve_repo(Some(plain)).unwrap_err();
+        assert!(error.contains("isn't a Git repository"), "{error}");
+
+        let missing = dir.path().join("missing").to_string_lossy().to_string();
+        let error = resolve_repo(Some(missing)).unwrap_err();
+        assert!(error.contains("doesn't exist"), "{error}");
     }
 
     // ── Lock ownership tests ──────────────────────────────────
