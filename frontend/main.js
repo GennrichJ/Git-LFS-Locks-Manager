@@ -1101,7 +1101,7 @@ dom.removeStaleBtn.addEventListener('click', handleRemoveStale);
 dom.refreshBtn.addEventListener('click', () => refreshLocks());
 
 // Error retry
-dom.errorRetry.addEventListener('click', () => openRepo(null, { overwriteInput: false }));
+dom.errorRetry.addEventListener('click', () => openRepo(state.repoPath, { overwriteInput: false }));
 
 // Theme toggle
 dom.themeToggle.addEventListener('click', toggleTheme);

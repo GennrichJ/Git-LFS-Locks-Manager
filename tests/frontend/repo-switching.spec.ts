@@ -85,6 +85,21 @@ test.describe('Repository switching', () => {
     await expect(page.locator('#error-state')).toBeHidden();
   });
 
+  test('Try Again retries the chosen repo', async ({ page }) => {
+    const key = `get_all_locks:${OTHER_REPO}`;
+    await set(page, '_fail', key, 'server exploded');
+    await openRepo(page, OTHER_REPO);
+    await expect(page.locator('#error-state')).toBeVisible();
+
+    await set(page, '_fail', key, null);
+    await page.evaluate(() => { (window as any)._calls = []; });
+    await page.locator('#error-retry').click();
+
+    await expect(page.locator('.lock-path')).toHaveText(['data/dataset_v2.tar']);
+    const repos = await page.evaluate(() => (window as any)._calls.map((c: any) => c.repo));
+    expect(repos).toEqual([OTHER_REPO, OTHER_REPO]);
+  });
+
   for (const cmd of ['get_git_info', 'get_all_locks']) {
     test(`a late ${cmd} response from the previous repo is ignored`, async ({ page }) => {
       const key = `${cmd}:${OTHER_REPO}`;

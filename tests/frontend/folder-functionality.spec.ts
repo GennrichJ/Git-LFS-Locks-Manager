@@ -85,7 +85,7 @@ test.describe('Folder Picker - Functionality', () => {
     await expect(retryBtn).toContainText('Try Again');
   });
 
-  test('retry button reloads the current repo', async ({ page }) => {
+  test('retry button does not switch away from the chosen path', async ({ page }) => {
     await page.locator('#open-folder-btn').click();
     const input = page.locator('#repo-path-input');
     await expect(input).toBeVisible();
@@ -95,10 +95,15 @@ test.describe('Folder Picker - Functionality', () => {
 
     await expect(page.locator('#error-state')).toBeVisible();
 
+    const callsBefore = await page.evaluate(() => (window as any)._getAllLocksCalls);
     await page.locator('#error-retry').click();
+    await expect.poll(() => page.evaluate(() => (window as any)._getAllLocksCalls))
+      .toBe(callsBefore + 1);
 
-    await expect(page.locator('#error-state')).toBeHidden();
-    await expect(page.locator('#locks-list')).toBeVisible();
+    // The path is still invalid, so the error stays rather than another repo loading
+    await expect(page.locator('#error-state')).toBeVisible();
+    await expect(page.locator('.lock-card')).toHaveCount(0);
+    await expect(input).toHaveValue('/nonexistent/path/that/does/not/exist');
   });
 
   test('status bar shows error info for non-LFS repo', async ({ page }) => {
