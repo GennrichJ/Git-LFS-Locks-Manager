@@ -1,11 +1,13 @@
 [package]
 name = "git-lfs-lock-manager"
 version.workspace = true
-edition = "2021"
-rust-version = "1.77"
-license = "MIT"
-homepage = ""
-description = "A desktop app to view and manage Git LFS file locks"
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description.workspace = true
 
 [lib]
 name = "git_lfs_lock_manager"

@@ -4,9 +4,10 @@ resolver = "2"
 
 [workspace.package]
 version = "1.0.0"
-authors = ["Git LFS Lock Manager Contributors"]
+authors = ["Jesse Gennrich <jesse@jessegennrich.com>"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.94"
 license = "MIT"
-homepage = ""
+homepage = "https://github.com/GennrichJ/Git-LFS-Locks-Manager"
+repository = "https://github.com/GennrichJ/Git-LFS-Locks-Manager"
 description = "A desktop app to view and manage Git LFS file locks"
