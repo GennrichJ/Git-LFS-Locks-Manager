@@ -37,7 +37,8 @@ jobs:
 
   frontend:
     name: Frontend tests
-    runs-on: ubuntu-latest
+    # Playwright only installs on Ubuntu versions it knows, so don't use latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: tests/frontend
