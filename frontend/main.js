@@ -51,6 +51,7 @@ const dom = {
     myLockCount: document.getElementById('my-lock-count'),
     allLockCount: document.getElementById('all-lock-count'),
     locksList: document.getElementById('locks-list'),
+    lockCardTemplate: document.getElementById('lock-card-template'),
     emptyState: document.getElementById('empty-state'),
     loadingState: document.getElementById('loading-state'),
     errorState: document.getElementById('error-state'),
@@ -424,63 +425,36 @@ function renderLockList(locks) {
         state.activeTab === 'my-lock' || state.gitInfo?.can_force_unlock === true;
 
     locks.forEach((lock) => {
-        const card = document.createElement('div');
+        const card = dom.lockCardTemplate.content.firstElementChild.cloneNode(true);
         const isOwned = isLockOwned(lock);
+        const find = (selector) => card.querySelector(selector);
 
-        card.className = `lock-card ${isOwned ? 'lock-owned' : 'lock-other'}`;
-
-        const ageColor = typeof lock.age_color === 'function' ? lock.age_color() : lock.age_color;
-        const ageText = typeof lock.age_text === 'function' ? lock.age_text() : lock.age_text;
-        const ageDays = typeof lock.age_days === 'function' ? lock.age_days() : lock.age_days;
-        const ageWarning = ageDays > 7 ? '<span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>' : '';
-
-        // Highlight search matches in path
-        const displayPath = highlightSearchMatch(lock.path, searchTerms(state.searchQuery));
-
-        // Owner display
-        const ownerDisplay = lock.owner.email
-            ? `${escapeHtml(lock.owner.name)} &lt;${escapeHtml(lock.owner.email)}&gt;`
-            : escapeHtml(lock.owner.name);
-
-        // ID (truncated)
-        const idDisplay = lock.id.length > 20
+        // Lock data comes from the server and other users: only ever insert it
+        // as text or attribute values, never as HTML.
+        card.classList.add(isOwned ? 'lock-owned' : 'lock-other');
+        find('.lock-path').append(...highlightSearchMatch(lock.path, searchTerms(state.searchQuery)));
+        find('.lock-owner-name').textContent = lock.owner.email
+            ? `${lock.owner.name} <${lock.owner.email}>`
+            : lock.owner.name;
+        find('.lock-age').classList.add(lock.age_color);
+        find('.lock-age-text').textContent = lock.age_text;
+        if (!(lock.age_days > 7)) find('.lock-age-warning').remove();
+        find('.lock-id').textContent = lock.id.length > 20
             ? lock.id.substring(0, 16) + '...'
             : lock.id;
-        const unlockButton = showUnlockActions
-            ? `
-                <button class="btn btn-small ${isOwned ? 'btn-primary' : 'btn-danger'}" data-action="unlock" data-id="${escapeHtml(lock.id)}" data-path="${escapeHtml(lock.path)}" data-force="${!isOwned && state.activeTab === 'all-lock'}" title="${isOwned ? 'Unlock this file' : 'Force unlock this file'}">
-                    ${isOwned ? 'Unlock' : 'Force Unlock'}
-                </button>
-            `
-            : '';
+        find('[data-action="copy-id"]').dataset.id = lock.id;
 
-        card.innerHTML = `
-            <div class="lock-info">
-                <div class="lock-path">${displayPath}</div>
-                <div class="lock-meta">
-                    <span class="lock-owner">
-                        <svg class="lock-owner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                            <circle cx="12" cy="7" r="4"></circle>
-                        </svg>
-                        ${ownerDisplay}
-                    </span>
-                    <span class="lock-age ${ageColor}">
-                        ${ageText} ${ageWarning}
-                    </span>
-                </div>
-                <div class="lock-id">${idDisplay}</div>
-            </div>
-            <div class="lock-actions">
-                <button class="icon-only-btn" title="Copy lock ID" data-action="copy-id" data-id="${escapeHtml(lock.id)}" aria-label="Copy lock ID">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                </button>
-                ${unlockButton}
-            </div>
-        `;
+        const unlockBtn = find('[data-action="unlock"]');
+        if (showUnlockActions) {
+            unlockBtn.classList.add(isOwned ? 'btn-primary' : 'btn-danger');
+            unlockBtn.dataset.id = lock.id;
+            unlockBtn.dataset.path = lock.path;
+            unlockBtn.dataset.force = String(!isOwned && state.activeTab === 'all-lock');
+            unlockBtn.title = isOwned ? 'Unlock this file' : 'Force unlock this file';
+            unlockBtn.textContent = isOwned ? 'Unlock' : 'Force Unlock';
+        } else {
+            unlockBtn.remove();
+        }
 
         dom.locksList.appendChild(card);
     });
@@ -509,21 +483,17 @@ function isLockOwned(lock) {
     return lock.owned === true;
 }
 
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-// Returns escaped HTML with the matching parts of `text` marked. Matches are
-// found before escaping so that terms never hit entities or tags.
+// Splits text into nodes, wrapping the parts that match a term in <mark>
 function highlightSearchMatch(text, terms) {
-    if (terms.length === 0) return escapeHtml(text);
+    if (terms.length === 0) return [text];
     const regex = new RegExp(`(${terms.map(escapeRegex).join('|')})`, 'gi');
     // Splitting on a capture group puts the matches at the odd indexes
-    return text.split(regex)
-        .map((part, i) => i % 2 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part))
-        .join('');
+    return text.split(regex).map((part, i) => {
+        if (i % 2 === 0) return part;
+        const mark = document.createElement('mark');
+        mark.textContent = part;
+        return mark;
+    });
 }
 
 function escapeRegex(string) {

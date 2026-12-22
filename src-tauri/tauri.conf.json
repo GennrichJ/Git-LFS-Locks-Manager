@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' tauri://localhost; style-src 'self' 'unsafe-inline'; connect-src tauri://localhost ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self' tauri://localhost; style-src 'self' 'unsafe-inline'; connect-src tauri://localhost ipc: http://ipc.localhost"
     }
   },
   "bundle": {

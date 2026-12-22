@@ -3,7 +3,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' tauri://localhost https://tauri.localhost">
     <title>Git LFS Lock Manager</title>
     <link rel="stylesheet" href="styles.css">
 </head>
@@ -269,6 +268,37 @@
             </div>
         </div>
     </div>
+
+    <template id="lock-card-template">
+        <div class="lock-card">
+            <div class="lock-info">
+                <div class="lock-path"></div>
+                <div class="lock-meta">
+                    <span class="lock-owner">
+                        <svg class="lock-owner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="12" cy="7" r="4"></circle>
+                        </svg>
+                        <span class="lock-owner-name"></span>
+                    </span>
+                    <span class="lock-age">
+                        <span class="lock-age-text"></span>
+                        <span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>
+                    </span>
+                </div>
+                <div class="lock-id"></div>
+            </div>
+            <div class="lock-actions">
+                <button class="icon-only-btn" title="Copy lock ID" data-action="copy-id" aria-label="Copy lock ID">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                </button>
+                <button class="btn btn-small" data-action="unlock"></button>
+            </div>
+        </div>
+    </template>
 
     <script src="main.js"></script>
 </body>
