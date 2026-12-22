@@ -78,13 +78,12 @@ Download the right file for your platform from the
 ### Option 2: Build from Source
 
 ```bash
-# Install Rust (if not already installed)
+# Install Rust 1.94 or later (if not already installed)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Clone and build
 git clone https://github.com/GennrichJ/Git-LFS-Locks-Manager.git
 cd Git-LFS-Locks-Manager
-git lfs pull        # fetch the app icons
 cargo build --release
 ```
 

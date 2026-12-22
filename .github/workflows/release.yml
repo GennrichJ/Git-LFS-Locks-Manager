@@ -16,16 +16,19 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Test
+    uses: ./.github/workflows/ci.yml
+
   build-linux:
     name: Build Linux (AppImage, deb, rpm, tarball)
+    needs: test
     # Binaries need at least the glibc of the system they are built on, so use
     # the oldest supported one. GitHub retires this image on 2027-04-17; to keep
     # supporting older distros after that, build in an ubuntu:22.04 container.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-        with:
-          lfs: true # app icons are tracked in Git LFS
 
       - name: Install Linux build dependencies
         run: |
@@ -59,11 +62,10 @@ jobs:
 
   build-windows:
     name: Build Windows (NSIS installer, zip)
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          lfs: true # app icons are tracked in Git LFS
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -91,11 +93,10 @@ jobs:
 
   build-macos:
     name: Build macOS (DMG, Apple Silicon)
+    needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          lfs: true # app icons are tracked in Git LFS
 
       - uses: dtolnay/rust-toolchain@stable
 
