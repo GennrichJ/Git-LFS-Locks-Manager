@@ -24,7 +24,7 @@
 | Build bundles locally | `npx --yes @tauri-apps/cli@2 build --bundles deb,rpm,appimage` (from repo root; needs the Linux deps) |
 
 ## Frontend state flow
-- `state.repoPath` stores user-selected repo path (set when user types path + Enter or picks a folder); if unset, `loadGitInfo()` fills it with the auto-detected repo
+- `state.repoPath` stores user-selected repo path (set when user types path + Enter or picks a folder); if unset, `loadGitInfo()` fills it with the auto-detected repo, or the `lastRepo` saved in localStorage when none is detected
 - `tauriInvoke()` injects `repoPath` (Tauri maps it to the Rust `repo_path` argument) into every backend call when `state.repoPath` is set
 - Backend fallback chain: `repo_path` arg → `std::env::current_dir()`
 - `#repo-path-input` is always visible in the header; it receives focus when repo detection or the folder picker fails

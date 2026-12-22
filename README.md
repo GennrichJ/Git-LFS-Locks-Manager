@@ -17,6 +17,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - **Per-file unlock results** — See individual success/failure when unlocking multiple files
 - **Platform detection** — Recognizes GitHub, GitLab, Bitbucket, Azure DevOps, and Gitea/Codeberg remotes
 - **Sorting** — Order locks by path, owner, or age
+- **Remembers your repository** — Reopens the last repository you used
 - **Auto-refresh** — The lock list refreshes when the window regains focus
 - **Keyboard shortcuts** — `Ctrl+R` to refresh, `/` to focus search, `Esc` to close modals
 
@@ -100,8 +101,8 @@ editing files in `frontend/`, restart the app to see your changes.
 
 ## Usage
 
-1. Open the app from any Git repository directory (it will auto-detect)
-2. If the app doesn't detect your repository, click the folder button and pick the repository folder, or type its path in the box next to the button and press Enter
+1. Open the app. It shows the repository you started it from, or else the last one you used
+2. To choose a different repository, click the folder button and pick the repository folder, or type its path in the box next to the button and press Enter
 3. The app automatically finds your repository's LFS locks
 4. Use the tabs to switch between "My Locks" and "All Locks"
 5. Search to find specific files

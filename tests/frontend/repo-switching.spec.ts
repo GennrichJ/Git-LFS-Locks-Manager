@@ -148,3 +148,41 @@ test('"Last refresh" only changes when the locks are refreshed', async ({ page }
   await page.locator('#refresh-btn').click();
   await expect(time).toHaveText(/10:05/);
 });
+
+test.describe('Remembering the last repository', () => {
+  const restart = async (page: Page, failures: Record<string, string>) => {
+    await page.addInitScript((f) => Object.assign((window as any)._fail, f), failures);
+    await page.reload();
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(CONTROLLED_MOCK);
+    await page.goto('/');
+    await expect(page.locator('.lock-card')).toHaveCount(4);
+    await openRepo(page, OTHER_REPO);
+    await expect(page.locator('.lock-path')).toHaveText(['data/dataset_v2.tar']);
+  });
+
+  test('it is reopened when none is detected at launch', async ({ page }) => {
+    await restart(page, { 'get_git_info:null': 'none here' });
+    await expect(page.locator('.lock-path')).toHaveText(['data/dataset_v2.tar']);
+    await expect(page.locator('#repo-path')).toHaveText('other-repo');
+  });
+
+  test('a repository detected at launch wins', async ({ page }) => {
+    await restart(page, {});
+    await expect(page.locator('.lock-card')).toHaveCount(4);
+    await expect(page.locator('#repo-path')).toHaveText('my-ml-model');
+  });
+
+  test('a repository that is gone is reported, and kept for next time', async ({ page }) => {
+    const gone = "This folder doesn't exist";
+    await restart(page, {
+      'get_git_info:null': 'none here',
+      [`get_git_info:${OTHER_REPO}`]: gone,
+      [`get_all_locks:${OTHER_REPO}`]: gone,
+    });
+    await expect(page.locator('#error-message')).toHaveText(gone);
+    expect(await page.evaluate(() => localStorage.getItem('lastRepo'))).toBe(OTHER_REPO);
+  });
+});

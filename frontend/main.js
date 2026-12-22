@@ -853,11 +853,25 @@ async function openRepo(path, { overwriteInput = true } = {}) {
     }
 }
 
+// Without a chosen repo, the backend looks for one in the folder the app was
+// started from. If there is none, fall back to the last one used.
+async function fetchGitInfo(generation) {
+    try {
+        return await tauriInvoke('get_git_info');
+    } catch (err) {
+        const lastRepo = localStorage.getItem('lastRepo');
+        if (generation !== repoGeneration || state.repoPath || !lastRepo) throw err;
+        state.repoPath = lastRepo;
+        return tauriInvoke('get_git_info');
+    }
+}
+
 async function loadGitInfo(overwriteInput = false) {
     const generation = repoGeneration;
     try {
-        const info = await tauriInvoke('get_git_info');
+        const info = await fetchGitInfo(generation);
         if (generation !== repoGeneration) return;
+        localStorage.setItem('lastRepo', info.repo_path);
         if (!state.repoPath) {
             state.repoPath = info.repo_path;
         }
