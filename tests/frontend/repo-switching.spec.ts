@@ -1,0 +1,109 @@
+import { test, expect, Page } from '@playwright/test';
+import { MOCK_TAURI_SCRIPT, DEFAULT_REPO_PATH } from './fixtures';
+
+const OTHER_REPO = '/home/user/projects/other-repo';
+
+/**
+ * Wraps the mock so tests can hold back or fail commands for a given repo:
+ *   window._hold['<cmd>:<repo>'] = true   -> pending until window._release(key)
+ *   window._fail['<cmd>:<repo>'] = 'msg'  -> rejects
+ */
+const CONTROLLED_MOCK = `${MOCK_TAURI_SCRIPT}
+(function() {
+  const original = window.__TAURI__.core.invoke;
+  const waiting = {};
+  window._hold = {};
+  window._fail = {};
+  window._calls = [];
+  window._release = (key) => { delete window._hold[key]; (waiting[key] || []).forEach((go) => go()); };
+  window.__TAURI__.core.invoke = async (cmd, args) => {
+    const repo = (args && args.repoPath) || null;
+    const key = cmd + ':' + repo;
+    window._calls.push({ cmd, repo });
+    if (window._hold[key]) {
+      await new Promise((resolve) => { (waiting[key] = waiting[key] || []).push(resolve); });
+    }
+    if (window._fail[key]) throw window._fail[key];
+    return original(cmd, args);
+  };
+})();`;
+
+const set = (page: Page, kind: '_hold' | '_fail', key: string, value: unknown) =>
+  page.evaluate(([k, name, v]) => { (window as any)[k as string][name as string] = v; }, [kind, key, value]);
+
+const openRepo = async (page: Page, path: string) => {
+  await page.locator('#repo-path-input').fill(path);
+  await page.locator('#repo-path-input').press('Enter');
+};
+
+test.describe('Repository switching', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(CONTROLLED_MOCK);
+    await page.goto('/');
+    await expect(page.locator('.lock-card')).toHaveCount(4);
+  });
+
+  test('old locks and actions disappear while the new repo loads', async ({ page }) => {
+    await set(page, '_hold', `get_git_info:${OTHER_REPO}`, true);
+    await openRepo(page, OTHER_REPO);
+
+    await expect(page.locator('#loading-state')).toBeVisible();
+    await expect(page.locator('.lock-card')).toHaveCount(0);
+    await expect(page.locator('#unlock-all-btn')).toBeHidden();
+    await expect(page.locator('#remove-stale-btn')).toBeHidden();
+    await expect(page.locator('#all-lock-count')).toHaveText('0');
+
+    await page.evaluate((key) => (window as any)._release(key), `get_git_info:${OTHER_REPO}`);
+    await expect(page.locator('.lock-path')).toHaveText(['data/dataset_v2.tar']);
+  });
+
+  test('a failed switch shows only the error, on every tab', async ({ page }) => {
+    await set(page, '_fail', `get_all_locks:${OTHER_REPO}`, 'server exploded');
+    await openRepo(page, OTHER_REPO);
+
+    for (const tab of ['#tab-my-lock', '#tab-all-lock']) {
+      await page.locator(tab).click();
+      await expect(page.locator('#error-message')).toHaveText('server exploded');
+      await expect(page.locator('#error-state')).toBeVisible();
+      await expect(page.locator('#empty-state')).toBeHidden();
+      await expect(page.locator('.lock-card')).toHaveCount(0);
+      await expect(page.locator('#unlock-all-visible-btn')).toBeHidden();
+    }
+  });
+
+  test('a failed refresh of the same repo hides the outdated locks', async ({ page }) => {
+    const key = `get_all_locks:${DEFAULT_REPO_PATH}`;
+    await set(page, '_fail', key, 'server exploded');
+    await page.locator('#refresh-btn').click();
+    await expect(page.locator('#error-state')).toBeVisible();
+    await expect(page.locator('.lock-card')).toHaveCount(0);
+    await expect(page.locator('#unlock-all-btn')).toBeHidden();
+
+    await set(page, '_fail', key, null);
+    await page.locator('#refresh-btn').click();
+    await expect(page.locator('.lock-card')).toHaveCount(4);
+    await expect(page.locator('#error-state')).toBeHidden();
+  });
+
+  for (const cmd of ['get_git_info', 'get_all_locks']) {
+    test(`a late ${cmd} response from the previous repo is ignored`, async ({ page }) => {
+      const key = `${cmd}:${OTHER_REPO}`;
+      await set(page, '_hold', key, true);
+      await openRepo(page, OTHER_REPO);
+      await expect.poll(() => page.evaluate(
+        ([c, r]) => (window as any)._calls.some((x: any) => x.cmd === c && x.repo === r),
+        [cmd, OTHER_REPO]
+      )).toBe(true);
+      await openRepo(page, DEFAULT_REPO_PATH);
+      await expect(page.locator('.lock-card')).toHaveCount(4);
+
+      await page.evaluate(async (k) => {
+        (window as any)._release(k);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }, key);
+      await expect(page.locator('.lock-card')).toHaveCount(4);
+      await expect(page.locator('#repo-path')).toHaveText('my-ml-model');
+      await expect(page.locator('#repo-path-input')).toHaveValue(DEFAULT_REPO_PATH);
+    });
+  }
+});

@@ -34,6 +34,7 @@ const state = {
     searchQuery: '',
     sortBy: 'path-asc',
     loading: false,
+    error: null, // { title, message } while the last load failed
     gitInfo: null,
     isDark: true,
     repoPath: null,
@@ -441,6 +442,13 @@ function render() {
     // Show/hide states
     if (state.loading) {
         showState('loading');
+        return;
+    }
+
+    if (state.error) {
+        dom.errorTitle.textContent = state.error.title;
+        dom.errorMessage.textContent = state.error.message;
+        showState('error');
         return;
     }
 
@@ -929,9 +937,42 @@ function fallbackCopy(text) {
 
 // ─── Data Loading ──────────────────────────────────────────────────
 
+// Bumped on every repo switch and every lock refresh respectively, so that
+// responses arriving after a newer request can be recognized and dropped.
+let repoGeneration = 0;
+let refreshGeneration = 0;
+
+// Switch to a repository (null = auto-detect). Everything belonging to the
+// previous one is dropped first, so its locks can't be acted on meanwhile.
+async function openRepo(path, { overwriteInput = true } = {}) {
+    if (state.operationInProgress) {
+        showToast('Wait for the current unlock to finish before switching repositories', 'error');
+        return;
+    }
+
+    const generation = ++repoGeneration;
+    refreshGeneration++;
+    dismissConfirm(false);
+    state.repoPath = path;
+    state.gitInfo = null;
+    state.allLocks = [];
+    state.myLocks = [];
+    state.error = null;
+    state.loading = true;
+    dom.statusBar.classList.add('hidden');
+    render();
+
+    await loadGitInfo(overwriteInput);
+    if (generation === repoGeneration) {
+        await refreshLocks();
+    }
+}
+
 async function loadGitInfo(overwriteInput = false) {
+    const generation = repoGeneration;
     try {
         const info = await tauriInvoke('get_git_info');
+        if (generation !== repoGeneration) return;
         if (!state.repoPath) {
             state.repoPath = info.repo_path;
         }
@@ -940,6 +981,7 @@ async function loadGitInfo(overwriteInput = false) {
         }
         updateStatusBar(info);
     } catch (err) {
+        if (generation !== repoGeneration) return;
         dom.statusBar.classList.remove('hidden');
         dom.statusIcon.textContent = '❌';
         const errMsg = err.message || err.toString() || 'Not a Git repository';
@@ -956,11 +998,15 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
         return;
     }
 
+    const generation = ++refreshGeneration;
     state.loading = true;
+    state.error = null;
     render();
 
     try {
-        state.allLocks = await tauriInvoke('get_all_locks') || [];
+        const locks = await tauriInvoke('get_all_locks');
+        if (generation !== refreshGeneration) return;
+        state.allLocks = locks || [];
         state.myLocks = state.allLocks.filter(isLockOwned);
         state.loading = false;
         render();
@@ -969,7 +1015,11 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
             showToast('Locks refreshed', 'success', 2000);
         }
     } catch (err) {
+        if (generation !== refreshGeneration) return;
         state.loading = false;
+        // The old list may be out of date, so don't leave it actionable
+        state.allLocks = [];
+        state.myLocks = [];
 
         if (!state.gitInfo?.lfs_initialized) {
             const msg = err.message || err.toString();
@@ -997,10 +1047,8 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
 }
 
 function showError(title, message) {
-    dom.errorTitle.textContent = title;
-    dom.errorMessage.textContent = message;
+    state.error = { title, message };
     render();
-    dom.errorState.classList.remove('hidden');
 }
 
 function updateRefreshTime() {
@@ -1053,11 +1101,7 @@ dom.removeStaleBtn.addEventListener('click', handleRemoveStale);
 dom.refreshBtn.addEventListener('click', () => refreshLocks());
 
 // Error retry
-dom.errorRetry.addEventListener('click', async () => {
-    state.repoPath = null;
-    await loadGitInfo();
-    await refreshLocks();
-});
+dom.errorRetry.addEventListener('click', () => openRepo(null, { overwriteInput: false }));
 
 // Theme toggle
 dom.themeToggle.addEventListener('click', toggleTheme);
@@ -1125,11 +1169,8 @@ if (dom.openFolderBtn) {
             console.log('[FolderPicker] Selected:', selected);
 
             if (selected && !selected.startsWith('null')) {
-                state.repoPath = selected;
                 dom.repoPathInput.value = selected;
-                dom.statusBar.classList.add('hidden');
-                await loadGitInfo(true);
-                await refreshLocks();
+                await openRepo(selected);
             }
         } catch (err) {
             console.error('[FolderPicker] Error:', err);
@@ -1144,10 +1185,7 @@ if (dom.repoPathInput) {
         if (e.key === 'Enter') {
             const path = dom.repoPathInput.value.trim();
             if (path) {
-                state.repoPath = path;
-                dom.statusBar.classList.add('hidden');
-                await loadGitInfo(true);
-                await refreshLocks();
+                await openRepo(path);
             }
         }
     });
