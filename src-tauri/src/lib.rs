@@ -640,7 +640,7 @@ async fn open_folder_dialog(window: tauri::Window) -> Option<String> {
 // ─── Entry point ───────────────────────────────────────────────────
 
 /// Puts `dirs` in front of a PATH value, skipping any it already contains.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(unix, test)))]
 fn prepend_missing_dirs(
     path: &std::ffi::OsStr,
     dirs: &[&str],

@@ -8,6 +8,5 @@ authors = ["Jesse Gennrich <jesse@jessegennrich.com>"]
 edition = "2021"
 rust-version = "1.94"
 license = "MIT"
-homepage = "https://github.com/GennrichJ/Git-LFS-Locks-Manager"
 repository = "https://github.com/GennrichJ/Git-LFS-Locks-Manager"
 description = "A desktop app to view and manage Git LFS file locks"
