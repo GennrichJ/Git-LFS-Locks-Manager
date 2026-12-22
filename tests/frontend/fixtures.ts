@@ -17,6 +17,7 @@ export interface Lock {
   age_text?: string;
   age_color?: string;
   age_days?: number;
+  owned?: boolean;
 }
 
 export interface GitInfo {
@@ -124,6 +125,7 @@ function makeLock(
     age_text: ageText,
     age_color: ageColor,
     age_days: ageDays,
+    owned: owner === CURRENT_USER,
   };
 }
 
@@ -202,13 +204,6 @@ export const MOCK_ALL_LOCKS_2: Lock[] = [
 ];
 
 /**
- * My locks for second repo
- */
-export const MOCK_MY_LOCKS_2: Lock[] = [
-  MOCK_ALL_LOCKS_2[1],
-];
-
-/**
  * My locks - subset of all locks owned by current user
  */
 export const MOCK_MY_LOCKS: Lock[] = [
@@ -274,14 +269,6 @@ function generateMockTauriScript(): string {
           return filterUnlocked(${JSON.stringify(MOCK_ALL_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')});
         }
         return filterUnlocked(${JSON.stringify(MOCK_ALL_LOCKS).replace(/<\/script>/gi, '<\\/script>')});
-      case 'get_my_locks':
-        if (repoPath === '/nonexistent/path/that/does/not/exist') {
-          throw new Error('not found: /nonexistent/path/that/does/not/exist');
-        }
-        if (repoPath === '/home/user/projects/other-repo') {
-          return filterUnlocked(${JSON.stringify(MOCK_MY_LOCKS_2).replace(/<\/script>/gi, '<\\/script>')});
-        }
-        return filterUnlocked(${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')});
       case 'unlock_file': {
         const id = (args && args.id) || '';
         const path = (args && args.path) || '';

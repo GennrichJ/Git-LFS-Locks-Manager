@@ -42,13 +42,16 @@ test.describe('Force Unlock Permissions', () => {
     await expect(page.locator('#unlock-all-visible-btn')).toContainText('(8)');
   });
 
-  test('All Locks recognizes owned locks when the server omits owner email', async ({ page }) => {
-    const missingEmailScript = MOCK_TAURI_SCRIPT.replace(
-      '"email":"alice@devteam.com"',
-      '"email":""'
+  test('All Locks recognizes owned locks when the owner differs from the git identity', async ({ page }) => {
+    // Servers report account usernames and no email, unlike git config
+    const usernameScript = MOCK_TAURI_SCRIPT.replaceAll(
+      '"owner":{"name":"Alice Chen","email":"alice@devteam.com"}',
+      '"owner":{"name":"achen42","email":""}'
     );
-    await page.addInitScript(missingEmailScript);
+    expect(usernameScript).not.toBe(MOCK_TAURI_SCRIPT);
+    await page.addInitScript(usernameScript);
     await page.goto('/');
+    await expect(page.locator('.lock-card')).toHaveCount(4); // My Locks
     await page.locator('#tab-all-lock').click();
 
     const ownedLock = page.locator('.lock-card').filter({

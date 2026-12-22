@@ -41,6 +41,8 @@ pub struct Lock {
     pub age_text: String,
     pub age_color: String,
     pub age_days: i64,
+    /// Whether the current user holds this lock (see `list_locks`).
+    pub owned: bool,
     #[serde(skip)]
     pub local_time: DateTime<Utc>,
 }
@@ -220,87 +222,151 @@ fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
     Ok(PathBuf::from(path))
 }
 
+fn lock_from_json(v: &serde_json::Value, owned: bool) -> Lock {
+    let id = v["id"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let path = v["path"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let locked_at = v["locked_at"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let owner_name = v["owner"]["name"]
+        .as_str()
+        .unwrap_or("Unknown")
+        .to_string();
+    let owner_email = v["owner"]["email"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+
+    let local_time = DateTime::parse_from_rfc3339(&locked_at)
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now());
+
+    let now = Utc::now();
+    let duration = now.signed_duration_since(local_time);
+    let age_days = duration.num_days();
+
+    let age_text = if age_days < 1 {
+        let hours = duration.num_hours();
+        if hours < 1 {
+            let mins = duration.num_minutes();
+            if mins < 1 {
+                "just now".to_string()
+            } else {
+                format!("{} minute{}", mins, if mins == 1 { "" } else { "s" })
+            }
+        } else {
+            format!("{} hour{}", hours, if hours == 1 { "" } else { "s" })
+        }
+    } else if age_days < 7 {
+        format!("{} day{}", age_days, if age_days == 1 { "" } else { "s" })
+    } else if age_days < 30 {
+        let weeks = age_days / 7;
+        format!("{} week{}", weeks, if weeks == 1 { "" } else { "s" })
+    } else {
+        let months = age_days / 30;
+        format!("{} month{}", months, if months == 1 { "" } else { "s" })
+    };
+
+    let age_color = if age_days <= 3 {
+        "age-green"
+    } else if age_days <= 7 {
+        "age-yellow"
+    } else {
+        "age-red"
+    };
+
+    Lock {
+        id,
+        path,
+        locked_at,
+        owner: Owner {
+            name: owner_name,
+            email: owner_email,
+        },
+        age_text,
+        age_color: age_color.to_string(),
+        age_days,
+        owned,
+        local_time,
+    }
+}
+
+/// Parses the flat array printed by `git lfs locks --json`. It carries no
+/// ownership information, so every lock starts out as not owned.
 fn parse_lfs_json(json_str: &str) -> Result<Vec<Lock>, GitLfsError> {
     let locks: Vec<serde_json::Value> =
         serde_json::from_str(json_str).map_err(|e| GitLfsError::ParseError(e.to_string()))?;
 
-    locks
-        .into_iter()
-        .map(|v| {
-            let id = v["id"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            let path = v["path"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            let locked_at = v["locked_at"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            let owner_name = v["owner"]["name"]
-                .as_str()
-                .unwrap_or("Unknown")
-                .to_string();
-            let owner_email = v["owner"]["email"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
+    Ok(locks.iter().map(|v| lock_from_json(v, false)).collect())
+}
 
-            let local_time = DateTime::parse_from_rfc3339(&locked_at)
-                .map(|dt| dt.with_timezone(&Utc))
-                .unwrap_or_else(|_| Utc::now());
+/// Parses `{"ours": [...], "theirs": [...]}` from `git lfs locks --verify --json`.
+fn parse_verified_locks(json_str: &str) -> Result<Vec<Lock>, GitLfsError> {
+    let value: serde_json::Value =
+        serde_json::from_str(json_str).map_err(|e| GitLfsError::ParseError(e.to_string()))?;
 
-            let now = Utc::now();
-            let duration = now.signed_duration_since(local_time);
-            let age_days = duration.num_days();
+    let mut locks = Vec::new();
+    for (key, owned) in [("ours", true), ("theirs", false)] {
+        if let Some(entries) = value[key].as_array() {
+            locks.extend(entries.iter().map(|v| lock_from_json(v, owned)));
+        }
+    }
+    Ok(locks)
+}
 
-            let age_text = if age_days < 1 {
-                let hours = duration.num_hours();
-                if hours < 1 {
-                    let mins = duration.num_minutes();
-                    if mins < 1 {
-                        "just now".to_string()
-                    } else {
-                        format!("{} minute{}", mins, if mins == 1 { "" } else { "s" })
-                    }
-                } else {
-                    format!("{} hour{}", hours, if hours == 1 { "" } else { "s" })
-                }
-            } else if age_days < 7 {
-                format!("{} day{}", age_days, if age_days == 1 { "" } else { "s" })
-            } else if age_days < 30 {
-                let weeks = age_days / 7;
-                format!("{} week{}", weeks, if weeks == 1 { "" } else { "s" })
-            } else {
-                let months = age_days / 30;
-                format!("{} month{}", months, if months == 1 { "" } else { "s" })
-            };
+/// Best-effort ownership check for servers that can't verify locks: compares
+/// the lock owner with the local git identity.
+fn owner_matches(owner: &Owner, user_name: Option<&str>, user_email: Option<&str>) -> bool {
+    let matches = |value: &str, expected: Option<&str>| {
+        expected.is_some_and(|e| !e.is_empty() && value.to_lowercase() == e.to_lowercase())
+    };
+    matches(&owner.name, user_name) || matches(&owner.email, user_email)
+}
 
-            let age_color = if age_days <= 3 {
-                "age-green"
-            } else if age_days <= 7 {
-                "age-yellow"
-            } else {
-                "age-red"
-            };
+/// Lists every lock in the repository, marking the ones the current user holds.
+///
+/// `--verify` makes the server decide ownership, which matters because lock
+/// owners are usually account usernames rather than `git config user.name`.
+///
+/// With `--json`, git-lfs exits 0 and prints empty lists even when the request
+/// failed (server down, or verification unsupported or forbidden). So an empty
+/// result is double-checked in text mode, which does report errors.
+fn list_locks(repo_path: &PathBuf) -> Result<Vec<Lock>, GitLfsError> {
+    if let Ok(output) = run_git(&["lfs", "locks", "--verify", "--json"], Some(repo_path)) {
+        if let Ok(locks) = parse_verified_locks(&output) {
+            if !locks.is_empty() {
+                return Ok(locks);
+            }
+        }
+    }
 
-            Ok(Lock {
-                id,
-                path,
-                locked_at,
-                owner: Owner {
-                    name: owner_name,
-                    email: owner_email,
-                },
-                age_text,
-                age_color: age_color.to_string(),
-                age_days,
-                local_time,
-            })
-        })
-        .collect()
+    let text = run_git(&["lfs", "locks", "--limit=1"], Some(repo_path))?;
+    if text.trim().is_empty() {
+        return Ok(vec![]);
+    }
+
+    // Locks exist, but the server wouldn't tell us whose they are.
+    warn!("Lock verification unavailable; matching owners by git identity");
+    let output = run_git(&["lfs", "locks", "--json"], Some(repo_path))?;
+    let mut locks = parse_lfs_json(&output)?;
+    let git_config = |key: &str| {
+        run_git(&["config", key], Some(repo_path))
+            .ok()
+            .map(|s| s.trim().to_string())
+    };
+    let user_name = git_config("user.name");
+    let user_email = git_config("user.email");
+    for lock in &mut locks {
+        lock.owned = owner_matches(&lock.owner, user_name.as_deref(), user_email.as_deref());
+    }
+    Ok(locks)
 }
 
 fn detect_remote_platform(url: &str) -> Option<String> {
@@ -502,65 +568,17 @@ async fn get_all_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         find_git_root(None).map_err(|e| e.to_string())?
     };
 
-    let output = run_git(
-        &["lfs", "locks", "--json"],
-        Some(&repo_path),
-    ).map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains("not found") || msg.contains("no such file") {
-            "Git LFS server is not reachable. Check your internet connection and try again."
-                .to_string()
-        } else if msg.contains("not a git command") || msg.contains("not initialized") {
-            "Git LFS is not initialized in this repository.".to_string()
-        } else {
-            msg
-        }
-    })?;
-
-    if output.trim().is_empty() {
-        return Ok(vec![]);
-    }
-
-    let locks = parse_lfs_json(&output).map_err(|e| e.to_string())?;
-    Ok(locks)
-}
-
-#[tauri::command]
-async fn get_my_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
-    let all_locks = get_all_locks(repo_path.clone()).await?;
-    let repo_path = if let Some(path) = repo_path {
-        PathBuf::from(path)
-    } else {
-        find_git_root(None).map_err(|e| e.to_string())?
-    };
-    let user_name = run_git(
-        &["config", "user.name"],
-        Some(&repo_path),
-    )
-    .ok()
-    .map(|s| s.trim().to_string());
-
-    let user_email = run_git(
-        &["config", "user.email"],
-        Some(&repo_path),
-    )
-    .ok()
-    .map(|s| s.trim().to_string());
-
-    Ok(all_locks
-        .into_iter()
-        .filter(|lock| {
-            let name_matches = user_name
-                .as_ref()
-                .map(|n| lock.owner.name.to_lowercase() == n.to_lowercase())
-                .unwrap_or(false);
-            let email_matches = user_email
-                .as_ref()
-                .map(|e| lock.owner.email.to_lowercase() == e.to_lowercase())
-                .unwrap_or(false);
-            name_matches || email_matches
+    tauri::async_runtime::spawn_blocking(move || list_locks(&repo_path))
+        .await
+        .map_err(|e| format!("Listing locks failed: {}", e))?
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("not a git command") || msg.contains("not initialized") {
+                "Git LFS is not initialized in this repository.".to_string()
+            } else {
+                msg
+            }
         })
-        .collect())
 }
 
 /// Maximum unlocks to run in parallel during bulk operations. The LFS API has
@@ -642,7 +660,11 @@ async fn unlock_file(
 
 #[tauri::command]
 async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, String> {
-    let my_locks = get_my_locks(repo_path.clone()).await?;
+    let my_locks: Vec<Lock> = get_all_locks(repo_path.clone())
+        .await?
+        .into_iter()
+        .filter(|lock| lock.owned)
+        .collect();
 
     if my_locks.is_empty() {
         return Ok(vec![UnlockResult {
@@ -763,7 +785,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_git_info,
             get_all_locks,
-            get_my_locks,
             unlock_file,
             unlock_all_my,
             validate_lfs,
@@ -792,6 +813,7 @@ mod tests {
             age_text: String::new(),
             age_color: String::new(),
             age_days: 0,
+            owned: false,
             local_time,
         }
     }
@@ -808,6 +830,7 @@ mod tests {
             age_text: String::new(),
             age_color: String::new(),
             age_days: 0,
+            owned: false,
             local_time,
         }
     }
@@ -1203,7 +1226,127 @@ mod tests {
         best_score
     }
 
-    // ── get_my_locks filter tests ─────────────────────────────
+    // ── Lock ownership tests ──────────────────────────────────
+
+    #[test]
+    fn test_parse_verified_locks_marks_ownership() {
+        let json = json!({
+            "ours": [{ "id": "1", "path": "mine.bin", "owner": { "name": "octo-user" } }],
+            "theirs": [{ "id": "2", "path": "theirs.bin", "owner": { "name": "bob" } }]
+        });
+        let locks = parse_verified_locks(&json.to_string()).unwrap();
+        assert_eq!(locks.len(), 2);
+        assert!(locks[0].owned && locks[0].id == "1");
+        assert!(!locks[1].owned && locks[1].id == "2");
+    }
+
+    #[test]
+    fn test_parse_verified_locks_null_lists() {
+        assert!(parse_verified_locks(r#"{"ours":null,"theirs":null}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_owner_matches_ignores_empty_identity() {
+        let owner = Owner { name: "octo-user".into(), email: String::new() };
+        assert!(!owner_matches(&owner, None, Some("")));
+    }
+
+    /// Serves a minimal LFS locking API and returns a repo configured to use it.
+    /// The lock owner is an account name that differs from the repo's user.name
+    /// unless `owner` says otherwise.
+    fn repo_with_lfs_server(verify_status: u16, owner: &str) -> tempfile::TempDir {
+        use std::io::{BufRead, BufReader, Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let lock = json!({
+            "id": "1", "path": "a.bin", "locked_at": "2024-01-15T10:30:00Z",
+            "owner": { "name": owner }
+        });
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                let mut content_length = 0;
+                reader.read_line(&mut request).unwrap();
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    let header = header.to_lowercase();
+                    if let Some(value) = header.strip_prefix("content-length:") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; content_length]).unwrap();
+
+                let (status, body) = if !request.starts_with("POST") {
+                    (200, json!({ "locks": [lock] }))
+                } else if verify_status == 200 {
+                    (200, json!({ "ours": [lock], "theirs": [] }))
+                } else {
+                    (verify_status, json!({ "message": "unavailable" }))
+                };
+                let body = body.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} Status\r\nContent-Type: application/vnd.git-lfs+json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        repo_with_lfs_url(&url)
+    }
+
+    fn repo_with_lfs_url(url: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        for args in [
+            vec!["init", "-q"],
+            vec!["config", "lfs.url", url],
+            vec!["config", "user.name", "Octo User"],
+            vec!["config", "user.email", "octo@example.com"],
+        ] {
+            run_git(&args, Some(&path)).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn test_list_locks_uses_server_verified_ownership() {
+        let repo = repo_with_lfs_server(200, "octo-user");
+        let locks = list_locks(&repo.path().to_path_buf()).unwrap();
+        assert_eq!(locks.len(), 1);
+        assert!(locks[0].owned);
+    }
+
+    #[test]
+    fn test_list_locks_falls_back_when_verify_unavailable() {
+        for status in [403, 404, 501] {
+            let repo = repo_with_lfs_server(status, "octo user");
+            let locks = list_locks(&repo.path().to_path_buf()).unwrap();
+            assert_eq!(locks.len(), 1, "status {status}");
+            assert!(locks[0].owned, "status {status}");
+
+            let repo = repo_with_lfs_server(status, "bob");
+            let locks = list_locks(&repo.path().to_path_buf()).unwrap();
+            assert_eq!(locks.len(), 1, "status {status}");
+            assert!(!locks[0].owned, "status {status}");
+        }
+    }
+
+    #[test]
+    fn test_list_locks_reports_unreachable_server() {
+        // Bind then drop, so nothing is listening on the port.
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let repo = repo_with_lfs_url(&format!("http://{addr}"));
+        assert!(list_locks(&repo.path().to_path_buf()).is_err());
+    }
 
     fn locks_filtered_by_owner(
         locks: Vec<Lock>,
@@ -1212,17 +1355,7 @@ mod tests {
     ) -> Vec<Lock> {
         locks
             .into_iter()
-            .filter(|lock| {
-                let name_matches = user_name
-                    .as_ref()
-                    .map(|n| lock.owner.name.to_lowercase() == n.to_lowercase())
-                    .unwrap_or(false);
-                let email_matches = user_email
-                    .as_ref()
-                    .map(|e| lock.owner.email.to_lowercase() == e.to_lowercase())
-                    .unwrap_or(false);
-                name_matches || email_matches
-            })
+            .filter(|lock| owner_matches(&lock.owner, user_name.as_deref(), user_email.as_deref()))
             .collect()
     }
 

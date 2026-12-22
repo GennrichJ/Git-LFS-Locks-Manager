@@ -585,12 +585,9 @@ function renderLockList(locks) {
     });
 }
 
+// Ownership is decided by the backend (server-verified where supported)
 function isLockOwned(lock) {
-    const emailMatches = state.gitInfo?.git_user_email && lock.owner.email &&
-        lock.owner.email.toLowerCase() === state.gitInfo.git_user_email.toLowerCase();
-    const nameMatches = state.gitInfo?.git_user_name && lock.owner.name &&
-        lock.owner.name.toLowerCase() === state.gitInfo.git_user_name.toLowerCase();
-    return Boolean(emailMatches || nameMatches);
+    return lock.owned === true;
 }
 
 function escapeHtml(text) {
@@ -963,12 +960,8 @@ async function refreshLocks(showToastMsg = true, allowDuringOperation = false) {
     render();
 
     try {
-        const [allLocks, myLocks] = await Promise.all([
-            tauriInvoke('get_all_locks'),
-            tauriInvoke('get_my_locks'),
-        ]);
-        state.allLocks = allLocks || [];
-        state.myLocks = myLocks || [];
+        state.allLocks = await tauriInvoke('get_all_locks') || [];
+        state.myLocks = state.allLocks.filter(isLockOwned);
         state.loading = false;
         render();
         updateRefreshTime();

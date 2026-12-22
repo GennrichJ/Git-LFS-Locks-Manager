@@ -106,10 +106,11 @@ editing files in `frontend/`, restart the app to see your changes.
 5. Search to find specific files
 6. Click "Unlock" to release a lock, "Unlock All My Locks" to release all of yours, or "Remove Stale Locks" to bulk-remove your own locks older than 7 days. The "All Locks" tab only shows unlock actions when your credentials have force-unlock permission, including an "Unlock All Visible Locks" action that respects the current search filter.
 
-> **Locks missing from "My Locks"?** The app recognizes your locks by comparing the
-> lock owner with your `git config user.name` and `user.email`. If your LFS server
-> reports a different name (such as your account username), your locks only appear
-> under "All Locks".
+> **Locks missing from "My Locks"?** The app asks your LFS server which locks are
+> yours. If the server doesn't support that or denies it (for example, when you only
+> have read access), the app compares the lock owner with your `git config user.name`
+> and `user.email` instead, so locks under a different name only appear under
+> "All Locks".
 
 ## Keyboard Shortcuts
 

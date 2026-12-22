@@ -12,7 +12,7 @@ test.describe('Tauri API Compatibility', () => {
       window.__TAURI__ = {
         core: {
           invoke: async function(cmd, args) {
-            if (cmd === 'get_all_locks' || cmd === 'get_my_locks') {
+            if (cmd === 'get_all_locks') {
               return [];
             }
             return {
