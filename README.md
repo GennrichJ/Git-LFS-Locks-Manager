@@ -31,7 +31,7 @@ A desktop application to view and manage Git Large File Storage (LFS) file locks
 - Git and Git LFS installed
 
 ### macOS
-- macOS 10.15 or later
+- macOS 11 or later (the pre-built app needs Apple Silicon)
 - Git and Git LFS installed
 
 ### Linux Dependencies
@@ -70,8 +70,9 @@ Download the right file for your platform from the
 - **Windows**: the `*-setup.exe` installer, or the raw `zip` for a portable,
   no-install build
 - **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
-  Applications. The app is unsigned: on first launch, right-click it and choose
-  Open
+  Applications. The app isn't notarized by Apple, so macOS blocks it the first
+  time. Try to open it once, then go to System Settings → Privacy & Security,
+  scroll down and click **Open Anyway**
 
 ### Option 2: Build from Source
 

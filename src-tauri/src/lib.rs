@@ -811,8 +811,34 @@ async fn open_folder_dialog(window: tauri::Window) -> Option<String> {
 
 // ─── Entry point ───────────────────────────────────────────────────
 
+/// Puts `dirs` in front of a PATH value, skipping any it already contains.
+#[cfg(any(target_os = "macos", test))]
+fn prepend_missing_dirs(
+    path: &std::ffi::OsStr,
+    dirs: &[&str],
+) -> Result<std::ffi::OsString, std::env::JoinPathsError> {
+    let existing: Vec<PathBuf> = std::env::split_paths(path).collect();
+    let missing = dirs.iter().map(PathBuf::from).filter(|dir| !existing.contains(dir));
+    std::env::join_paths(missing.chain(existing.iter().cloned()))
+}
+
+/// Apps opened from Finder get a minimal PATH without the folders where
+/// Homebrew, MacPorts and the official installer put git-lfs.
+#[cfg(target_os = "macos")]
+fn extend_path() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+    if let Ok(path) = prepend_missing_dirs(&path, &dirs) {
+        std::env::set_var("PATH", path);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything else, while no other threads can be reading the environment
+    #[cfg(target_os = "macos")]
+    extend_path();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
         .plugin(tauri_plugin_shell::init())
@@ -1145,6 +1171,20 @@ mod tests {
         let dt2 = Utc::now() - chrono::Duration::days(2);
         let lock2 = test_lock("test", "file.bin", dt2);
         assert_eq!(lock2.age_text(), "2 days"); // plural
+    }
+
+    // ── PATH tests ────────────────────────────────────────────
+
+    #[cfg(unix)]
+    #[test]
+    fn test_prepend_missing_dirs() {
+        let dirs = ["/opt/homebrew/bin", "/usr/local/bin"];
+        // Finder's minimal PATH
+        let path = prepend_missing_dirs("/usr/bin:/bin".as_ref(), &dirs).unwrap();
+        assert_eq!(path, "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin");
+        // A terminal's PATH keeps the user's own order
+        let path = prepend_missing_dirs("/usr/bin:/usr/local/bin".as_ref(), &dirs).unwrap();
+        assert_eq!(path, "/opt/homebrew/bin:/usr/bin:/usr/local/bin");
     }
 
     // ── Repository resolution tests ───────────────────────────

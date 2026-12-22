@@ -34,6 +34,7 @@ Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev
 (See README for full install commands)
 
 ## Gotchas
+- macOS apps opened from Finder get a minimal PATH; `extend_path()` adds the Homebrew/MacPorts folders so `git lfs` is found
 - `cargo run --release` launches a GUI app — the process CWD may differ from your terminal
 - Playwright's `webServer` config runs `serve` directly with `node`, from `tests/frontend/node_modules/serve/build/main.js`
 - `BULK_UNLOCK_CONCURRENCY` is defined in both `src-tauri/src/lib.rs` and `frontend/main.js`; keep the values in sync
@@ -43,6 +44,6 @@ Requires: `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev
 - The app version lives **only** in the root `Cargo.toml` (`[workspace.package]`). `src-tauri/Cargo.toml` uses `version.workspace = true`, and `tauri.conf.json` has no `version` field (Tauri 2 falls back to the Cargo.toml version — verified in tauri-utils source). Do not add version fields elsewhere.
 - `scripts/release.sh <major|minor|patch|X.Y.Z|current>` bumps the version, refreshes `Cargo.lock` via `cargo update --workspace`, commits `Release vX.Y.Z`, tags, and pushes. The `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which builds on Linux/Windows/macOS runners via the Tauri CLI (`npx @tauri-apps/cli@2 build --bundles ...`) and publishes the GitHub release with auto-generated notes.
 - `Cargo.lock` **is** tracked (the `*.lock` gitignore line has a `!/Cargo.lock` exception) so release builds are reproducible; CI builds with the lockfile committed. Do not re-ignore it.
-- Release artifacts: Linux AppImage + deb + rpm + raw `tar.gz`; Windows NSIS installer + raw `zip`; macOS Apple-Silicon DMG (unsigned). Raw archives hold just the executable + `LICENSE` + `README.md`.
+- Release artifacts: Linux AppImage + deb + rpm + raw `tar.gz`; Windows NSIS installer + raw `zip`; macOS Apple-Silicon DMG (ad-hoc signed via `signingIdentity: "-"`, not notarized). Raw archives hold just the executable + `LICENSE` + `README.md`.
 - `src-tauri/icons/icon.icns` is committed as a regular git file (required for the macOS bundle). The icon **PNGs** are Git LFS objects, so CI checkouts use `lfs: true`; `src-tauri/icons/icon.svg` is the source for every other icon file. If it changes, run `npx @tauri-apps/cli@2 icon src-tauri/icons/icon.svg -o <temp dir>` and copy back only the six existing files (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.icns`, `icon.ico`).
 - Never run `scripts/release.sh` or push tags yourself — it commits AND pushes; the user runs it (or explicitly grants permission).

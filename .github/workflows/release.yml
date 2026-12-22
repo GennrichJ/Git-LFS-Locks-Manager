@@ -137,7 +137,7 @@ jobs:
 
           - **Linux**: the \`AppImage\` runs anywhere; use \`deb\`/\`rpm\` on Debian- or Fedora-based systems. The raw \`tar.gz\` just contains the executable (needs GTK3 + WebKit2GTK, see the README).
           - **Windows**: the \`*-setup.exe\` is the installer; the \`zip\` is a portable, no-install build.
-          - **macOS (Apple Silicon)**: open the \`dmg\` and drag the app to Applications. The app is unsigned, so on first launch right-click it and choose Open.
+          - **macOS (Apple Silicon)**: open the \`dmg\` and drag the app to Applications. The app isn't notarized, so macOS blocks it the first time: try to open it once, then click **Open Anyway** under System Settings → Privacy & Security.
 
           Release notes below are generated from merged pull requests." \
               dist/*
