@@ -131,10 +131,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="$GITHUB_REF_NAME"
-          ls -l dist/
+          # Artifacts keep part of their folder structure, so collect the files
+          mapfile -d '' files < <(find dist -type f -print0)
+          ls -l "${files[@]}"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release $tag already exists; re-uploading artifacts."
-            gh release upload "$tag" dist/* --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
             gh release create "$tag" \
               --title "Git LFS Lock Manager $tag" \
@@ -146,5 +148,5 @@ jobs:
           - **macOS (Apple Silicon)**: open the \`dmg\` and drag the app to Applications. The app isn't notarized, so macOS blocks it the first time: try to open it once, then click **Open Anyway** under System Settings → Privacy & Security.
 
           Release notes below are generated from merged pull requests." \
-              dist/*
+              "${files[@]}"
           fi
