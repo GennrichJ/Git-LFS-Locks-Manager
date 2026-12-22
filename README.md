@@ -75,7 +75,9 @@ Download the right file for your platform from the
 - **macOS (Apple Silicon)**: the `.dmg` — open it and drag the app to
   Applications. The app isn't notarized by Apple, so macOS blocks it the first
   time. Try to open it once, then go to System Settings → Privacy & Security,
-  scroll down and click **Open Anyway**
+  scroll down and click **Open Anyway**. This build is untested. Please
+  [open an issue](https://github.com/GennrichJ/Git-LFS-Locks-Manager/issues) to
+  tell me whether it works
 
 ### Option 2: Build from Source
 
