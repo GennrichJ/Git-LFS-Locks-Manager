@@ -1,6 +1,6 @@
 {
   "productName": "Git LFS Lock Manager",
-  "identifier": "com.gitlfslockmanager.app",
+  "identifier": "io.github.gennrichj.git-lfs-lock-manager",
   "build": {
     "frontendDist": "../frontend",
     "beforeDevCommand": "",
