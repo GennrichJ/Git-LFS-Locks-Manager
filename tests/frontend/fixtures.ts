@@ -332,6 +332,7 @@ function generateMockTauriScript(): string {
     convertFileSrc: convertFileSrc,
     core: { invoke: invoke, getCurrentWindow: getCurrentWindow },
     dialog: { open: dialogOpen },
+    app: { getVersion: async () => '1.2.3' },
   };
 })();
 `;

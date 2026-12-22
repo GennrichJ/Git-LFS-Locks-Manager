@@ -98,6 +98,7 @@ const dom = {
     resultsList: document.getElementById('results-list'),
     resultsOk: document.getElementById('results-ok'),
     resultsClose: document.getElementById('results-close'),
+    appVersion: document.getElementById('app-version'),
     helpModal: document.getElementById('help-modal'),
     helpClose: document.getElementById('help-close'),
     helpBtn: document.getElementById('help-btn'),
@@ -198,6 +199,14 @@ dom.modalClose.addEventListener('click', () => dismissConfirm(false));
 
 // ─── Help Modal ────────────────────────────────────────────────────
 
+async function showVersion() {
+    try {
+        dom.appVersion.textContent = `Version ${await __TAURI__.app.getVersion()}`;
+    } catch (err) {
+        console.error('[Version] Could not read the app version', err);
+    }
+}
+
 function showHelp() {
     dom.helpModal.classList.remove('hidden');
 }
@@ -228,8 +237,13 @@ document.addEventListener('keydown', (e) => {
 
 // ─── Status Bar ────────────────────────────────────────────────────
 
+function setStatusIcon(status) {
+    dom.statusIcon.dataset.status = status;
+    dom.statusIcon.querySelector('use').setAttribute('href', `#icon-${status}`);
+}
+
 function showLockStatus(available) {
-    dom.statusIcon.textContent = available ? '✅' : '⚠️';
+    setStatusIcon(available ? 'ok' : 'warning');
     dom.statusText.textContent = available ? 'LFS locks active' : 'Could not load locks';
 }
 
@@ -238,7 +252,7 @@ function updateStatusBar(info) {
     dom.statusBar.classList.remove('hidden');
 
     if (!info.lfs_initialized) {
-        dom.statusIcon.textContent = '⚠️';
+        setStatusIcon('warning');
         dom.statusText.textContent = info.error_message || 'LFS not initialized';
         dom.repoPath.textContent = info.repo_path;
         dom.remotePlatform.classList.add('hidden');
@@ -910,7 +924,7 @@ async function loadGitInfo(overwriteInput = false) {
     } catch (err) {
         if (generation !== repoGeneration) return;
         dom.statusBar.classList.remove('hidden');
-        dom.statusIcon.textContent = '❌';
+        setStatusIcon('error');
         const errMsg = err.message || err.toString() || 'Not a Git repository';
         dom.statusText.textContent = errMsg;
         dom.repoPath.textContent = '';
@@ -1139,6 +1153,8 @@ async function init() {
         document.body.innerHTML = '<div style="padding:40px;text-align:center;"><h2>Failed to initialize</h2><p>This app requires the Tauri runtime.</p></div>';
         return;
     }
+
+    showVersion();
 
     console.log('[Init] Tauri loaded, fetching git info');
     await loadGitInfo();

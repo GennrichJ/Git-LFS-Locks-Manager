@@ -120,6 +120,13 @@ test.describe('Help Modal', () => {
     await expect(page.locator('#help-modal h3')).toContainText('Help & Information');
   });
 
+  test('help modal shows the app version', async ({ page }) => {
+    await page.locator('#help-btn').click();
+
+    await expect(page.locator('#app-version')).toBeInViewport();
+    await expect(page.locator('#app-version')).toHaveText('Version 1.2.3');
+  });
+
   test('help modal contains key sections', async ({ page }) => {
     await page.locator('#help-btn').click();
 

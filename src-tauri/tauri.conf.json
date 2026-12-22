@@ -36,6 +36,9 @@
       "icons/icon.ico"
     ],
     "linux": {
+      "appimage": {
+        "files": { "/usr/share/git-lfs-lock-manager/fonts.conf": "appimage-fonts.conf" }
+      },
       "deb": { "depends": ["git", "git-lfs"] },
       "rpm": { "depends": ["git", "git-lfs"] }
     },

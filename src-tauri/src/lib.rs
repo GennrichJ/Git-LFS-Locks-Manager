@@ -711,11 +711,23 @@ fn extend_path() {
     }
 }
 
+/// Makes the AppImage use its own font rules; see `appimage-fonts.conf`.
+#[cfg(target_os = "linux")]
+fn use_appimage_font_rules() {
+    let Some(appdir) = std::env::var_os("APPDIR") else { return };
+    let rules = Path::new(&appdir).join("usr/share/git-lfs-lock-manager/fonts.conf");
+    if rules.is_file() && std::env::var_os("FONTCONFIG_FILE").is_none() {
+        std::env::set_var("FONTCONFIG_FILE", rules);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before anything else, while no other threads can be reading the environment
     #[cfg(target_os = "macos")]
     extend_path();
+    #[cfg(target_os = "linux")]
+    use_appimage_font_rules();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())

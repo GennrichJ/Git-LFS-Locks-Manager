@@ -115,6 +115,6 @@ test.describe('Folder Picker - Functionality', () => {
     await input.press('Enter');
 
     await expect(page.locator('#status-bar')).toBeVisible();
-    await expect(page.locator('#status-icon')).toContainText('⚠️');
+    await expect(page.locator('#status-icon')).toHaveAttribute('data-status', 'warning');
   });
 });

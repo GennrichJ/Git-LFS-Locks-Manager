@@ -195,8 +195,28 @@ header h1 {
     white-space: nowrap;
 }
 
+.icon {
+    display: block;
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .status-icon {
     font-size: 14px;
+    color: var(--color-warning);
+}
+
+.status-icon[data-status="ok"] {
+    color: var(--age-green);
+}
+
+.status-icon[data-status="error"] {
+    color: var(--color-danger);
 }
 
 .platform-badge {
@@ -389,6 +409,12 @@ header h1 {
     opacity: 0.6;
 }
 
+.empty-icon .icon,
+.error-icon .icon {
+    margin: 0 auto;
+    stroke-width: 1.5;
+}
+
 .empty-state h3,
 .error-state h3 {
     font-size: 18px;
@@ -506,6 +532,12 @@ header h1 {
 
 .lock-age-warning {
     font-size: 14px;
+    color: var(--color-warning);
+}
+
+.lock-age-warning .icon {
+    display: inline-block;
+    vertical-align: -2px;
 }
 
 .lock-id {
@@ -930,6 +962,12 @@ body.operation-in-progress {
     gap: 8px;
     padding: 12px 20px;
     border-top: 1px solid var(--border-secondary);
+}
+
+.app-version {
+    margin: 0 12px 0 auto;
+    font-size: 12px;
+    color: var(--text-secondary);
 }
 
 /* ─── Utility Classes ──────────────────────────────────────────── */

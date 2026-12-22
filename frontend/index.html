@@ -40,7 +40,9 @@
         <!-- Status Bar -->
         <div id="status-bar" class="status-bar hidden">
             <div class="status-item">
-                <span class="status-icon" id="status-icon">⚠️</span>
+                <span class="status-icon" id="status-icon" data-status="warning">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-warning"></use></svg>
+                </span>
                 <span id="status-text">Loading...</span>
             </div>
             <div class="status-item" id="repo-info">
@@ -106,7 +108,7 @@
         <main class="locks-container" id="locks-container">
             <!-- Empty State -->
             <div id="empty-state" class="empty-state hidden">
-                <div class="empty-icon">🔓</div>
+                <div class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#icon-unlocked"></use></svg></div>
                 <h3>No locked files found</h3>
                 <p id="empty-message">There are no LFS file locks to display.</p>
             </div>
@@ -119,7 +121,7 @@
 
             <!-- Error State -->
             <div id="error-state" class="error-state hidden">
-                <div class="error-icon">⚠️</div>
+                <div class="error-icon"><svg class="icon" aria-hidden="true"><use href="#icon-warning"></use></svg></div>
                 <h3 id="error-title">Something went wrong</h3>
                 <p id="error-message"></p>
                 <button id="error-retry" class="btn btn-primary">Try Again</button>
@@ -256,6 +258,7 @@
             <div class="modal modal-lg">
                 <div class="modal-header">
                     <h3>Help & Information</h3>
+                    <span id="app-version" class="app-version"></span>
                     <button class="modal-close" id="help-close" aria-label="Close">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -291,6 +294,27 @@
         </div>
     </div>
 
+    <!-- Icons used in several places. SVG rather than emoji, which depend on the system's fonts. -->
+    <svg hidden>
+        <symbol id="icon-warning" viewBox="0 0 24 24">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <path d="M12 9v4"></path>
+            <path d="M12 17h.01"></path>
+        </symbol>
+        <symbol id="icon-ok" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M8 12.5l3 3 5.5-6"></path>
+        </symbol>
+        <symbol id="icon-error" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M15 9l-6 6M9 9l6 6"></path>
+        </symbol>
+        <symbol id="icon-unlocked" viewBox="0 0 24 24">
+            <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+        </symbol>
+    </svg>
+
     <template id="lock-card-template">
         <div class="lock-card">
             <div class="lock-info">
@@ -305,7 +329,7 @@
                     </span>
                     <span class="lock-age">
                         <span class="lock-age-text"></span>
-                        <span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it.">⚠️</span>
+                        <span class="lock-age-warning" title="Locked for over 7 days. Consider asking the owner to unlock it."><svg class="icon" aria-hidden="true"><use href="#icon-warning"></use></svg></span>
                     </span>
                 </div>
                 <div class="lock-id"></div>

@@ -34,7 +34,7 @@ test.describe('Tauri API Compatibility', () => {
 
     // App should load successfully with Tauri 2 structure
     await expect(page.locator('#status-bar')).toBeVisible();
-    await expect(page.locator('#status-icon')).toContainText('✅');
+    await expect(page.locator('#status-icon')).toHaveAttribute('data-status', 'ok');
     await expect(page.locator('#empty-state')).toBeVisible();
   });
 

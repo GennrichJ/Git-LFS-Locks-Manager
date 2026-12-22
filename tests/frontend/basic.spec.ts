@@ -16,7 +16,7 @@ test.describe('Basic App Loading', () => {
 
   test('status bar shows LFS active with platform badge', async ({ page }) => {
     await expect(page.locator('#status-bar')).toBeVisible();
-    await expect(page.locator('#status-icon')).toContainText('✅');
+    await expect(page.locator('#status-icon')).toHaveAttribute('data-status', 'ok');
     await expect(page.locator('#status-text')).toContainText('LFS locks active');
     
     const platformBadge = page.locator('#remote-platform');
