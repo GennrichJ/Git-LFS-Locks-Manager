@@ -112,22 +112,6 @@ pub struct UnlockResult {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ValidationResult {
-    pub lfs_initialized: bool,
-    pub lfs_server_reachable: bool,
-    pub error_message: Option<String>,
-}
-
-// ─── Global state ──────────────────────────────────────────────────
-
-static SELECTED_REPO_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
-
-fn get_repo_path() -> Option<std::path::PathBuf> {
-    let guard = SELECTED_REPO_PATH.lock().unwrap();
-    guard.clone()
-}
-
 // ─── Git subprocess helpers ────────────────────────────────────────
 
 fn run_git(args: &[&str], cwd: Option<&PathBuf>) -> Result<String, GitLfsError> {
@@ -209,8 +193,8 @@ fn check_force_unlock_permission(repo_path: &PathBuf) -> bool {
 fn find_git_root(cwd: Option<&PathBuf>) -> Result<PathBuf, GitLfsError> {
     let dir = match cwd {
         Some(d) => d.clone(),
-        None => get_repo_path()
-            .or_else(|| std::env::current_dir().ok())
+        None => std::env::current_dir()
+            .ok()
             .ok_or(GitLfsError::Other("Failed to determine directory".to_string()))?,
     };
 
@@ -600,11 +584,6 @@ async fn get_all_locks(repo_path: Option<String>) -> Result<Vec<Lock>, String> {
         })
 }
 
-/// Maximum unlocks to run in parallel during bulk operations. The LFS API has
-/// no bulk-unlock endpoint (one HTTP request per lock), so concurrency is the
-/// speed lever. Mirrors `BULK_UNLOCK_CONCURRENCY` in the frontend.
-const BULK_UNLOCK_CONCURRENCY: usize = 6;
-
 /// Builds the argument list for `git lfs unlock --id <id> [--force]`.
 fn build_unlock_args(id: &str, force: bool) -> Vec<&str> {
     let mut args = vec!["lfs", "unlock", "--id", id];
@@ -691,111 +670,6 @@ async fn unlock_file(
     })
 }
 
-#[tauri::command]
-async fn unlock_all_my(repo_path: Option<String>) -> Result<Vec<UnlockResult>, String> {
-    let my_locks: Vec<Lock> = get_all_locks(repo_path.clone())
-        .await?
-        .into_iter()
-        .filter(|lock| lock.owned)
-        .collect();
-
-    if my_locks.is_empty() {
-        return Ok(vec![UnlockResult {
-            success: true,
-            message: "No locks to unlock.".to_string(),
-            lock_id: String::new(),
-            path: String::new(),
-        }]);
-    }
-
-    let mut results = Vec::with_capacity(my_locks.len());
-    // Unlock in bounded parallel chunks (the LFS API is one request per lock,
-    // so concurrency is what makes bulk unlocks fast). Chunks are awaited in
-    // order, so results keep the original lock ordering.
-    for chunk in my_locks.chunks(BULK_UNLOCK_CONCURRENCY) {
-        let mut handles = Vec::with_capacity(chunk.len());
-        for lock in chunk {
-            let path = lock.path.clone();
-            let handle = tauri::async_runtime::spawn(unlock_file(
-                lock.id.clone(),
-                repo_path.clone(),
-                Some(path.clone()),
-                None,
-            ));
-            handles.push((path, handle));
-        }
-
-        for (path, handle) in handles {
-            let result = match handle.await {
-                Ok(Ok(result)) => result,
-                Ok(Err(e)) => UnlockResult {
-                    success: false,
-                    message: e,
-                    lock_id: String::new(),
-                    path,
-                },
-                Err(e) => UnlockResult {
-                    success: false,
-                    message: format!("Unlock task failed: {}", e),
-                    lock_id: String::new(),
-                    path,
-                },
-            };
-            results.push(result);
-        }
-    }
-
-    Ok(results)
-}
-
-#[tauri::command]
-async fn validate_lfs(repo_path: Option<String>) -> Result<ValidationResult, String> {
-    let repo_path = if let Some(path) = repo_path {
-        PathBuf::from(path)
-    } else {
-        match find_git_root(None) {
-            Ok(p) => p,
-            Err(_) => {
-                return Ok(ValidationResult {
-                    lfs_initialized: false,
-                    lfs_server_reachable: false,
-                    error_message: Some(
-                        "This folder is not a Git repository. \
-                         Open a folder that was cloned with Git and the app will auto-detect it."
-                            .to_string(),
-                    ),
-                });
-            }
-        }
-    };
-
-    let lfs_initialized = is_lfs_initialized(&repo_path).map_err(|e| e.to_string())?;
-
-    let (lfs_server_reachable, error_message) = if lfs_initialized {
-        let reachable = check_lfs_server_reachable(&repo_path).await;
-        (reachable.unwrap_or(false), None)
-    } else {
-        (
-            false,
-            Some(
-                "Git LFS is not set up for this repository. \
-                 You may need to ask your team to initialize LFS first."
-                    .to_string(),
-            ),
-        )
-    };
-
-    Ok(ValidationResult {
-        lfs_initialized,
-        lfs_server_reachable,
-        error_message,
-    })
-}
-
-fn is_lfs_initialized(repo_path: &PathBuf) -> Result<bool, GitLfsError> {
-    run_git(&["lfs", "env"], Some(repo_path)).map(|_| true)
-}
-
 // Must stay async: synchronous commands run on the main thread, where the
 // blocking dialog call can deadlock the event loop.
 #[tauri::command]
@@ -841,14 +715,11 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::default().build())
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_git_info,
             get_all_locks,
             unlock_file,
-            unlock_all_my,
-            validate_lfs,
             open_folder_dialog,
         ])
         .run(tauri::generate_context!())

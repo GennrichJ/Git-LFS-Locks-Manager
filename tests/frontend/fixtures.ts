@@ -292,16 +292,6 @@ function generateMockTauriScript(): string {
         unlockedIds.push(id);
         return { success: true, message: 'Successfully unlocked', lock_id: id, path };
       }
-      case 'unlock_all_my':
-        return ${JSON.stringify(MOCK_MY_LOCKS).replace(/<\/script>/gi, '<\\/script>')}.map(function(lock) {
-          return { success: true, message: 'Successfully unlocked', lock_id: lock.id, path: lock.path };
-        });
-      case 'validate_lfs':
-        return {
-          lfs_initialized: true,
-          lfs_server_reachable: true,
-          error_message: null,
-        };
       case 'open_folder_dialog':
         return new Promise(function(resolve) {
           window._dialogResolve = resolve;
