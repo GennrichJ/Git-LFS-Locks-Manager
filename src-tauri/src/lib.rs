@@ -796,8 +796,10 @@ fn is_lfs_initialized(repo_path: &PathBuf) -> Result<bool, GitLfsError> {
     run_git(&["lfs", "env"], Some(repo_path)).map(|_| true)
 }
 
+// Must stay async: synchronous commands run on the main thread, where the
+// blocking dialog call can deadlock the event loop.
 #[tauri::command]
-fn open_folder_dialog(window: tauri::Window) -> Option<String> {
+async fn open_folder_dialog(window: tauri::Window) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     window
         .dialog()
